@@ -1,0 +1,16 @@
+node_modules/
+dist/
+server/dist/
+client/dist/
+data/
+data/*.db
+data/*.db-wal
+data/*.db-shm
+reference/
+*.xlsx
+.env
+.env.*
+*.local
+*.pem
+*.key
+npm-debug.log*
