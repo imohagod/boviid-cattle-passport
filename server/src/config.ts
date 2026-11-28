@@ -15,4 +15,5 @@ export const DB_PATH = process.env.DB_PATH
 export const REFERENCE_DIR = process.env.REFERENCE_DIR
   ? path.resolve(process.env.REFERENCE_DIR)
   : path.join(ROOT_DIR, 'reference');
+export const CLIENT_DIST_DIR = path.join(ROOT_DIR, 'client', 'dist');
 export const REFERENCE_EXCEL_NAME = 'Кейс 1. Набор данных.xlsx';
