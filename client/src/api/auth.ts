@@ -14,6 +14,7 @@ export interface AuthMeResponse {
   hasAccounts: boolean;
   authenticated: boolean;
   authMode: 'authenticated' | 'login_required' | 'demo_fallback';
+  bootstrapMode?: 'completed' | 'secret_required' | 'disabled_no_secret';
   user: AuthenticatedUser | null;
 }
 
@@ -88,6 +89,7 @@ export async function fetchAuthMe(): Promise<AuthMeResponse> {
 }
 
 export async function bootstrapManagerAccount(input: {
+  bootstrapSecret: string;
   login: string;
   fullName: string;
   password: string;

@@ -78,6 +78,7 @@ interface RoleContextValue {
   authLoading: boolean;
   hasAccounts: boolean;
   authenticated: boolean;
+  bootstrapMode: 'completed' | 'secret_required' | 'disabled_no_secret';
   authUser: AuthenticatedUser | null;
   refreshAuth: () => Promise<void>;
   applyAuthenticatedSession: (user: AuthenticatedUser) => void;
@@ -107,6 +108,9 @@ export function RoleProvider({ children }: { children: ReactNode }) {
 
   const [authLoading, setAuthLoading] = useState<boolean>(true);
   const [hasAccounts, setHasAccounts] = useState<boolean>(false);
+  const [bootstrapMode, setBootstrapMode] = useState<
+    'completed' | 'secret_required' | 'disabled_no_secret'
+  >('disabled_no_secret');
   const [authUser, setAuthUser] = useState<AuthenticatedUser | null>(null);
 
   const refreshAuth = useCallback(async () => {
@@ -114,6 +118,9 @@ export function RoleProvider({ children }: { children: ReactNode }) {
     try {
       const me = await fetchAuthMe();
       setHasAccounts(me.hasAccounts);
+      setBootstrapMode(
+        me.bootstrapMode ?? (me.hasAccounts ? 'completed' : 'disabled_no_secret')
+      );
       setAuthUser(me.user);
     } catch {
       // Keep prior state if health/auth check fails temporarily
@@ -144,6 +151,7 @@ export function RoleProvider({ children }: { children: ReactNode }) {
 
   const applyAuthenticatedSession = useCallback((user: AuthenticatedUser) => {
     setHasAccounts(true);
+    setBootstrapMode('completed');
     setAuthUser(user);
     setAuthLoading(false);
   }, []);
@@ -186,6 +194,7 @@ export function RoleProvider({ children }: { children: ReactNode }) {
         authLoading,
         hasAccounts,
         authenticated,
+        bootstrapMode,
         authUser,
         refreshAuth,
         applyAuthenticatedSession,

@@ -46,6 +46,18 @@ export function hashSessionToken(token: string): string {
   return crypto.createHash('sha256').update(token).digest('hex');
 }
 
+/**
+ * Compares two non-empty secret strings in constant time using SHA-256 + timingSafeEqual.
+ */
+export function verifyConstantTimeSecret(candidate: string, expected: string): boolean {
+  if (!candidate || !expected) {
+    return false;
+  }
+  const candDigest = crypto.createHash('sha256').update(candidate).digest();
+  const expDigest = crypto.createHash('sha256').update(expected).digest();
+  return crypto.timingSafeEqual(candDigest, expDigest);
+}
+
 export function parseCookie(cookieHeader: string | undefined, name: string): string | null {
   if (!cookieHeader) return null;
   const pairs = cookieHeader.split(';');

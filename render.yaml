@@ -2,22 +2,25 @@ services:
   - type: web
     name: cattle-passport-demo
     runtime: docker
+    plan: free
     dockerfilePath: ./Dockerfile
     healthCheckPath: /api/health
+    # Только бесплатный Render Free ($0/мес) без платного диска и платной БД.
+    # База SQLite временная (/tmp/cattle-data): после сна или перезапуска сервера
+    # она сбрасывается, и при запуске снова создаются только вымышленные 5 животных [ДЕМО].
     envVars:
       - key: NODE_ENV
         value: production
       - key: HOST
         value: 0.0.0.0
       - key: DATA_DIR
-        value: /data
+        value: /tmp/cattle-data
       - key: DB_PATH
-        value: /data/cattle_passport.db
+        value: /tmp/cattle-data/cattle_passport.db
       - key: AUTO_SEED_DEMO
         value: "true"
-    # Для сохранения SQLite (пользователей, паролей и новых записей) между перезапусками
-    # на Render требуется платный тариф Starter ($7/мес) и диск (~$0.25/мес за 1 ГБ):
-    # disk:
-    #   name: cattle-sqlite-data
-    #   mountPath: /data
-    #   sizeGB: 1
+    # Важно про безопасность первой настройки:
+    # - По умолчанию переменная BOOTSTRAP_SECRET не задана, поэтому создание первого
+    #   руководителя через сайт заблокировано (403), и случайный посетитель не захватит права.
+    # - Если перед живым показом экспертам вы хотите включить личный вход,
+    #   добавьте вручную в Render -> Environment переменную BOOTSTRAP_SECRET со своим кодом.

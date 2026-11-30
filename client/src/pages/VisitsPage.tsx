@@ -55,12 +55,14 @@ export function VisitsPage({ onMutated }: VisitsPageProps) {
     authLoading,
     hasAccounts,
     authenticated,
+    bootstrapMode,
     authUser,
     applyAuthenticatedSession,
     logout,
   } = useDemoRole();
 
   // Bootstrap manager form state
+  const [bootSecret, setBootSecret] = useState('');
   const [bootLogin, setBootLogin] = useState('');
   const [bootName, setBootName] = useState('');
   const [bootPassword, setBootPassword] = useState('');
@@ -149,15 +151,17 @@ export function VisitsPage({ onMutated }: VisitsPageProps) {
     setBootSubmitting(true);
     try {
       const res = await bootstrapManagerAccount({
+        bootstrapSecret: bootSecret,
         login: bootLogin,
         fullName: bootName,
         password: bootPassword,
       });
+      setBootSecret('');
       setBootPassword('');
       setBootPasswordRepeat('');
       applyAuthenticatedSession(res.user);
       setActionSuccess(
-        `Создана первая учётная запись руководителя «${res.user.fullName}». Демо-переключатель отключён, вход зафиксирован в журнале посещений.`
+        `Создана первая учётная запись руководителя «${res.user.fullName}». Демо-переключатель отключён, одноразовый секретный код больше не действует.`
       );
       onMutated?.();
     } catch (err) {
@@ -306,75 +310,110 @@ export function VisitsPage({ onMutated }: VisitsPageProps) {
               <div>
                 <h2 className="card-title">Первичная настройка: создать руководителя</h2>
                 <p className="card-desc">
-                  Однократная инициализация доступа. Пароль сохраняется в SQLite только в виде
-                  криптографического хеша с солью (<span className="mono">scrypt</span>).
+                  Однократная инициализация доступа. Для защиты от посторонних на публичном сайте
+                  требуется одноразовый секретный код с сервера (переменная{' '}
+                  <span className="mono">BOOTSTRAP_SECRET</span>).
                 </p>
               </div>
               <span className="demo-badge">Шаг 1 из 1</span>
             </div>
 
-            <form onSubmit={handleBootstrapSubmit} className="form-grid" style={{ gap: 14 }}>
-              <label className="form-field" htmlFor="boot-login">
-                <span>Логин руководителя (латиница/цифры, 3–40 знаков)</span>
-                <input
-                  id="boot-login"
-                  className="input"
-                  value={bootLogin}
-                  onChange={(e) => setBootLogin(e.target.value)}
-                  placeholder="Например: manager.kim"
-                  autoComplete="username"
-                  required
-                />
-              </label>
-
-              <label className="form-field" htmlFor="boot-name">
-                <span>ФИО руководителя</span>
-                <input
-                  id="boot-name"
-                  className="input"
-                  value={bootName}
-                  onChange={(e) => setBootName(e.target.value)}
-                  placeholder="Например: Ким В.С."
-                  autoComplete="name"
-                  required
-                />
-              </label>
-
-              <label className="form-field" htmlFor="boot-pass">
-                <span>Личный пароль (не менее 8 символов)</span>
-                <input
-                  id="boot-pass"
-                  type="password"
-                  className="input"
-                  value={bootPassword}
-                  onChange={(e) => setBootPassword(e.target.value)}
-                  placeholder="Минимум 8 символов"
-                  autoComplete="new-password"
-                  required
-                />
-              </label>
-
-              <label className="form-field" htmlFor="boot-pass-repeat">
-                <span>Повторите пароль</span>
-                <input
-                  id="boot-pass-repeat"
-                  type="password"
-                  className="input"
-                  value={bootPasswordRepeat}
-                  onChange={(e) => setBootPasswordRepeat(e.target.value)}
-                  placeholder="Повторите пароль"
-                  autoComplete="new-password"
-                  required
-                />
-              </label>
-
-              <div style={{ gridColumn: '1 / -1', display: 'flex', gap: 10, alignItems: 'center' }}>
-                <button type="submit" className="btn" disabled={bootSubmitting}>
-                  {bootSubmitting ? <Loader2 size={15} className="spin" /> : <KeyRound size={15} />}
-                  Создать руководителя и войти
-                </button>
+            {bootstrapMode !== 'secret_required' ? (
+              <div className="info-banner">
+                <Lock size={18} style={{ flexShrink: 0, marginTop: 2 }} />
+                <div>
+                  <strong>Создание руководителя через сайт сейчас отключено для защиты от посторонних.</strong>
+                  <div style={{ marginTop: 6 }}>
+                    Чтобы разрешить однократное создание первого руководителя на сайте, добавьте
+                    секретный код в переменную среды <span className="mono">BOOTSTRAP_SECRET</span>{' '}
+                    в панели хостинга (или в локальном окружении), перезапустите сервер и обновите
+                    эту страницу. Сразу после создания первого руководителя код автоматически
+                    перестанет действовать.
+                  </div>
+                </div>
               </div>
-            </form>
+            ) : (
+              <form onSubmit={handleBootstrapSubmit} className="form-grid" style={{ gap: 14 }}>
+                <label
+                  className="form-field"
+                  htmlFor="boot-secret"
+                  style={{ gridColumn: '1 / -1' }}
+                >
+                  <span>Одноразовый секретный код из настроек хостинга (BOOTSTRAP_SECRET) *</span>
+                  <input
+                    id="boot-secret"
+                    type="password"
+                    className="input"
+                    value={bootSecret}
+                    onChange={(e) => setBootSecret(e.target.value)}
+                    placeholder="Введите секретный код, заданный в переменной BOOTSTRAP_SECRET"
+                    autoComplete="off"
+                    required
+                  />
+                </label>
+
+                <label className="form-field" htmlFor="boot-login">
+                  <span>Логин руководителя (латиница/цифры, 3–40 знаков)</span>
+                  <input
+                    id="boot-login"
+                    className="input"
+                    value={bootLogin}
+                    onChange={(e) => setBootLogin(e.target.value)}
+                    placeholder="Например: manager.kim"
+                    autoComplete="username"
+                    required
+                  />
+                </label>
+
+                <label className="form-field" htmlFor="boot-name">
+                  <span>ФИО руководителя</span>
+                  <input
+                    id="boot-name"
+                    className="input"
+                    value={bootName}
+                    onChange={(e) => setBootName(e.target.value)}
+                    placeholder="Например: Ким В.С."
+                    autoComplete="name"
+                    required
+                  />
+                </label>
+
+                <label className="form-field" htmlFor="boot-pass">
+                  <span>Личный пароль (не менее 8 символов)</span>
+                  <input
+                    id="boot-pass"
+                    type="password"
+                    className="input"
+                    value={bootPassword}
+                    onChange={(e) => setBootPassword(e.target.value)}
+                    placeholder="Минимум 8 символов"
+                    autoComplete="new-password"
+                    required
+                  />
+                </label>
+
+                <label className="form-field" htmlFor="boot-pass-repeat">
+                  <span>Повторите пароль</span>
+                  <input
+                    id="boot-pass-repeat"
+                    type="password"
+                    className="input"
+                    value={bootPasswordRepeat}
+                    onChange={(e) => setBootPasswordRepeat(e.target.value)}
+                    placeholder="Повторите пароль"
+                    autoComplete="new-password"
+                    required
+                  />
+                </label>
+
+                <div style={{ gridColumn: '1 / -1', display: 'flex', gap: 10, alignItems: 'center' }}>
+                  <button type="submit" className="btn" disabled={bootSubmitting}>
+                    {bootSubmitting ? <Loader2 size={15} className="spin" /> : <KeyRound size={15} />}
+                    Создать руководителя и войти
+                  </button>
+                </div>
+              </form>
+            )}
           </section>
 
           <section className="card">

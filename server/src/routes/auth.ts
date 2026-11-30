@@ -8,8 +8,10 @@ import {
   validateFullName,
   validateLogin,
   validatePassword,
+  verifyConstantTimeSecret,
   verifyPassword,
 } from '../auth/password.js';
+import { BOOTSTRAP_SECRET } from '../config.js';
 import { getDb } from '../db/connection.js';
 import {
   ROLE_META_MAP,
@@ -137,17 +139,56 @@ authRouter.get('/me', (req, res) => {
   const countRow = db.prepare('SELECT COUNT(*) as total FROM users').get() as { total: number };
   const hasAccounts = countRow.total > 0;
   const authUser = req.authSession?.user ?? null;
+  const bootstrapMode = hasAccounts
+    ? 'completed'
+    : BOOTSTRAP_SECRET
+      ? 'secret_required'
+      : 'disabled_no_secret';
 
   res.json({
     ok: true,
     hasAccounts,
     authenticated: Boolean(authUser),
     authMode: authUser ? 'authenticated' : hasAccounts ? 'login_required' : 'demo_fallback',
+    bootstrapMode,
     user: authUser,
   });
 });
 
 authRouter.post('/bootstrap-manager', (req, res) => {
+  const db = getDb();
+  const preCountRow = db.prepare('SELECT COUNT(*) as total FROM users').get() as { total: number };
+  if (preCountRow.total > 0) {
+    res.status(403).json({
+      ok: false,
+      code: 'BOOTSTRAP_ALREADY_COMPLETED',
+      error:
+        'Первичная настройка уже выполнена: в системе есть учётные записи. Одноразовый код больше не действует.',
+    });
+    return;
+  }
+
+  if (!BOOTSTRAP_SECRET) {
+    res.status(403).json({
+      ok: false,
+      code: 'BOOTSTRAP_DISABLED',
+      error:
+        'Создание первого руководителя через сайт отключено: на сервере не задана переменная BOOTSTRAP_SECRET. Добавьте её в настройках хостинга или создайте руководителя через npm run create-admin.',
+    });
+    return;
+  }
+
+  const providedSecret =
+    typeof req.body?.bootstrapSecret === 'string' ? req.body.bootstrapSecret.trim() : '';
+  if (!verifyConstantTimeSecret(providedSecret, BOOTSTRAP_SECRET)) {
+    res.status(403).json({
+      ok: false,
+      code: 'INVALID_BOOTSTRAP_SECRET',
+      error: 'Неверный одноразовый секретный код первичной настройки.',
+    });
+    return;
+  }
+
   const loginCheck = validateLogin(req.body?.login);
   if (loginCheck.error || !loginCheck.login || !loginCheck.loginNorm) {
     res.status(400).json({ ok: false, error: loginCheck.error });
@@ -164,7 +205,6 @@ authRouter.post('/bootstrap-manager', (req, res) => {
     return;
   }
 
-  const db = getDb();
   const passwordHash = hashPassword(passwordCheck.password);
 
   db.exec('BEGIN IMMEDIATE');

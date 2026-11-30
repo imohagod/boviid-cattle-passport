@@ -15,14 +15,14 @@ COPY client ./client
 
 RUN npm run build
 
-# Папка для постоянного диска на хостинге
-RUN mkdir -p /data
+# Временный каталог для SQLite на бесплатном Render Free (без платного диска)
+RUN mkdir -p /tmp/cattle-data
 
 ENV NODE_ENV=production
 ENV HOST=0.0.0.0
 ENV PORT=3001
-ENV DATA_DIR=/data
-ENV DB_PATH=/data/cattle_passport.db
+ENV DATA_DIR=/tmp/cattle-data
+ENV DB_PATH=/tmp/cattle-data/cattle_passport.db
 ENV AUTO_SEED_DEMO=true
 
 EXPOSE 3001
