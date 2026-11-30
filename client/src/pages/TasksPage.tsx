@@ -206,42 +206,42 @@ export function TasksPage({ onOpenPassport, onMutated }: TasksPageProps) {
           </div>
         </div>
 
-        <div className="toolbar" style={{ marginTop: 6 }}>
-          <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 13 }}>
-            <span>Опорная дата для расчёта срока ожидания:</span>
-            <input
-              type="date"
-              className="input"
-              style={{ padding: '6px 10px' }}
-              value={asOfDate || data?.summary.asOfDate || ''}
-              onChange={(e) => {
-                setAsOfDate(e.target.value);
+        <div className="filter-panel" style={{ marginTop: 6 }}>
+          <div className="toolbar">
+            <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 13 }}>
+              <span>Опорная дата для расчёта срока ожидания:</span>
+              <input
+                type="date"
+                className="input"
+                style={{ padding: '6px 10px' }}
+                value={asOfDate || data?.summary.asOfDate || ''}
+                onChange={(e) => {
+                  setAsOfDate(e.target.value);
+                  setPage(1);
+                }}
+              />
+            </label>
+            <button
+              type="button"
+              className="btn btn-outline btn-sm"
+              onClick={() => {
+                setAsOfDate('');
                 setPage(1);
               }}
-            />
-          </label>
-          <button
-            type="button"
-            className="btn btn-outline"
-            style={{ padding: '6px 10px', fontSize: 12 }}
-            onClick={() => {
-              setAsOfDate('');
-              setPage(1);
-            }}
-          >
-            Срез базы ({data?.summary.dataReferenceDate ?? '2026-10-31'})
-          </button>
-          <button
-            type="button"
-            className="btn btn-outline"
-            style={{ padding: '6px 10px', fontSize: 12 }}
-            onClick={() => {
-              setAsOfDate(todayIso);
-              setPage(1);
-            }}
-          >
-            Сегодня ({todayIso})
-          </button>
+            >
+              Срез базы ({data?.summary.dataReferenceDate ?? '2026-10-31'})
+            </button>
+            <button
+              type="button"
+              className="btn btn-outline btn-sm"
+              onClick={() => {
+                setAsOfDate(todayIso);
+                setPage(1);
+              }}
+            >
+              Сегодня ({todayIso})
+            </button>
+          </div>
         </div>
       </section>
 
@@ -249,7 +249,7 @@ export function TasksPage({ onOpenPassport, onMutated }: TasksPageProps) {
         <section className="grid-4">
           <button
             type="button"
-            className="kpi-card kpi-clickable"
+            className="kpi-card kpi-clickable accent-gold"
             onClick={() => {
               setTypeFilter('milk_withdrawal');
               setStatusFilter('all');
@@ -269,7 +269,7 @@ export function TasksPage({ onOpenPassport, onMutated }: TasksPageProps) {
 
           <button
             type="button"
-            className="kpi-card kpi-clickable"
+            className="kpi-card kpi-clickable accent-navy"
             onClick={() => {
               setTypeFilter('ultrasound');
               setStatusFilter('all');
@@ -283,7 +283,7 @@ export function TasksPage({ onOpenPassport, onMutated }: TasksPageProps) {
 
           <button
             type="button"
-            className="kpi-card kpi-clickable"
+            className="kpi-card kpi-clickable accent-gold"
             onClick={() => {
               setTypeFilter('incomplete_history');
               setStatusFilter('all');
@@ -297,7 +297,7 @@ export function TasksPage({ onOpenPassport, onMutated }: TasksPageProps) {
 
           <button
             type="button"
-            className="kpi-card kpi-clickable"
+            className="kpi-card kpi-clickable accent-green"
             onClick={() => {
               setTypeFilter('manual');
               setStatusFilter('all');
@@ -312,7 +312,7 @@ export function TasksPage({ onOpenPassport, onMutated }: TasksPageProps) {
       )}
 
       {/* Дополнительная функция: список животных со сроком ожидания по молоку */}
-      <section className="card" style={{ borderColor: role === 'operator' || role === 'veterinarian' ? '#f59e0b' : undefined }}>
+      <section className={role === 'operator' || role === 'veterinarian' ? 'card card-highlight-warning' : 'card'}>
         <div className="card-header">
           <div>
             <h2 className="card-title">
@@ -341,7 +341,8 @@ export function TasksPage({ onOpenPassport, onMutated }: TasksPageProps) {
           </div>
         </div>
 
-        <div className="table-wrap">
+        <div className="mobile-scroll-hint">Листайте таблицу вправо для просмотра всех столбцов →</div>
+        <div className="table-wrap table-sticky-first">
           <table>
             <thead>
               <tr>
@@ -384,19 +385,19 @@ export function TasksPage({ onOpenPassport, onMutated }: TasksPageProps) {
                         ) : (
                           <div>
                             <span className="tag red">Не определено</span>
-                            <div style={{ fontSize: 12, color: '#991b1b', marginTop: 3 }}>
+                            <div style={{ fontSize: 12, color: 'var(--danger-text)', marginTop: 3 }}>
                               {w.unresolvedReason}
                             </div>
                           </div>
                         )}
                         {w.animalGroup && (
-                          <div style={{ fontSize: 12, color: '#475569' }}>{w.animalGroup}</div>
+                          <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>{w.animalGroup}</div>
                         )}
                       </td>
                       <td className="mono">{w.eventDate ?? w.eventDateRaw ?? '—'}</td>
                       <td>
                         <div>{w.drug ?? '—'}</div>
-                        <div style={{ fontSize: 12, color: '#64748b' }}>{w.diagnosisRaw ?? '—'}</div>
+                        <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>{w.diagnosisRaw ?? '—'}</div>
                       </td>
                       <td className="mono">
                         курс: {w.courseDays ?? '—'} дн.
@@ -407,10 +408,10 @@ export function TasksPage({ onOpenPassport, onMutated }: TasksPageProps) {
                         {w.estimatedEndDate ? (
                           <div>
                             <strong className="mono">{w.estimatedEndDate}</strong>
-                            <div style={{ fontSize: 11, color: '#64748b' }}>ориентировочно</div>
+                            <div style={{ fontSize: 11, color: 'var(--text-muted)' }}>ориентировочно</div>
                           </div>
                         ) : (
-                          <span style={{ fontSize: 12, color: '#b45309' }}>
+                          <span style={{ fontSize: 12, color: 'var(--gold-text)' }}>
                             Не рассчитано: {w.cannotCalculateReason}
                           </span>
                         )}
@@ -468,7 +469,7 @@ export function TasksPage({ onOpenPassport, onMutated }: TasksPageProps) {
           ) : (
             <button
               type="button"
-              className="btn btn-outline"
+              className="btn btn-outline btn-locked"
               disabled
               title="Роль «Руководитель» работает в режиме просмотра"
             >
@@ -479,20 +480,14 @@ export function TasksPage({ onOpenPassport, onMutated }: TasksPageProps) {
         </div>
 
         {actionMessage && (
-          <div
-            className="info-banner"
-            style={{ marginBottom: 12, background: '#ecfdf5', borderColor: '#a7f3d0', color: '#065f46' }}
-          >
+          <div className="info-banner banner-success" style={{ marginBottom: 12 }}>
             <CheckCircle2 size={18} style={{ flexShrink: 0 }} />
             <div>{actionMessage}</div>
           </div>
         )}
 
         {actionError && (
-          <div
-            className="info-banner"
-            style={{ marginBottom: 12, background: '#fee2e2', borderColor: '#fecaca', color: '#991b1b' }}
-          >
+          <div className="info-banner banner-error" style={{ marginBottom: 12 }}>
             <AlertCircle size={18} style={{ flexShrink: 0 }} />
             <div>{actionError}</div>
           </div>
@@ -588,97 +583,97 @@ export function TasksPage({ onOpenPassport, onMutated }: TasksPageProps) {
           </form>
         )}
 
-        <div className="toolbar" style={{ marginBottom: 14 }}>
-          <select
-            className="select"
-            value={typeFilter}
-            onChange={(e) => {
-              setTypeFilter(e.target.value);
-              setPage(1);
-            }}
-            aria-label="Фильтр по типу задачи"
-          >
-            <option value="all">Все типы ({data?.summary.totalTasks ?? 0})</option>
-            <option value="milk_withdrawal">
-              Срок ожидания по молоку ({data?.summary.tasksByType.milk_withdrawal ?? 0})
-            </option>
-            <option value="ultrasound">
-              Осеменения без УЗИ ({data?.summary.tasksByType.ultrasound ?? 0})
-            </option>
-            <option value="incomplete_history">
-              Неполная история ({data?.summary.tasksByType.incomplete_history ?? 0})
-            </option>
-            <option value="manual">
-              Созданные вручную ({data?.summary.tasksByType.manual ?? 0})
-            </option>
-          </select>
-
-          <select
-            className="select"
-            value={statusFilter}
-            onChange={(e) => {
-              setStatusFilter(e.target.value);
-              setPage(1);
-            }}
-            aria-label="Фильтр по статусу"
-          >
-            <option value="all">Все статусы</option>
-            <option value="active">Действует / ожидает</option>
-            <option value="upcoming">Предстоит</option>
-            <option value="needs_clarification">Требует уточнения</option>
-            <option value="open">Открыта (ручная)</option>
-            <option value="in_progress">В работе (ручная)</option>
-            <option value="done">Выполнена (ручная)</option>
-          </select>
-
-          <select
-            className="select"
-            value={assigneeFilter}
-            onChange={(e) => {
-              setAssigneeFilter(e.target.value);
-              setPage(1);
-            }}
-            aria-label="Фильтр по ответственному"
-          >
-            <option value="all">Любой ответственный</option>
-            {DEMO_ROLE_DEFINITIONS.map((r) => (
-              <option key={r.id} value={r.label}>
-                {r.label}
-              </option>
-            ))}
-          </select>
-
-          <div style={{ position: 'relative', flex: 1, minWidth: 210 }}>
-            <Search
-              size={15}
-              color="#64748b"
-              style={{ position: 'absolute', left: 10, top: '50%', transform: 'translateY(-50%)' }}
-            />
-            <input
-              type="search"
-              className="input"
-              style={{ width: '100%', paddingLeft: 32 }}
-              placeholder="Поиск по животному, причине или препарату..."
-              value={search}
+        <div className="filter-panel" style={{ marginBottom: 14 }}>
+          <div className="toolbar">
+            <select
+              className="select"
+              value={typeFilter}
               onChange={(e) => {
-                setSearch(e.target.value);
+                setTypeFilter(e.target.value);
                 setPage(1);
               }}
-            />
+              aria-label="Фильтр по типу задачи"
+            >
+              <option value="all">Все типы ({data?.summary.totalTasks ?? 0})</option>
+              <option value="milk_withdrawal">
+                Срок ожидания по молоку ({data?.summary.tasksByType.milk_withdrawal ?? 0})
+              </option>
+              <option value="ultrasound">
+                Осеменения без УЗИ ({data?.summary.tasksByType.ultrasound ?? 0})
+              </option>
+              <option value="incomplete_history">
+                Неполная история ({data?.summary.tasksByType.incomplete_history ?? 0})
+              </option>
+              <option value="manual">
+                Созданные вручную ({data?.summary.tasksByType.manual ?? 0})
+              </option>
+            </select>
+
+            <select
+              className="select"
+              value={statusFilter}
+              onChange={(e) => {
+                setStatusFilter(e.target.value);
+                setPage(1);
+              }}
+              aria-label="Фильтр по статусу"
+            >
+              <option value="all">Все статусы</option>
+              <option value="active">Действует / ожидает</option>
+              <option value="upcoming">Предстоит</option>
+              <option value="needs_clarification">Требует уточнения</option>
+              <option value="open">Открыта (ручная)</option>
+              <option value="in_progress">В работе (ручная)</option>
+              <option value="done">Выполнена (ручная)</option>
+            </select>
+
+            <select
+              className="select"
+              value={assigneeFilter}
+              onChange={(e) => {
+                setAssigneeFilter(e.target.value);
+                setPage(1);
+              }}
+              aria-label="Фильтр по ответственному"
+            >
+              <option value="all">Любой ответственный</option>
+              {DEMO_ROLE_DEFINITIONS.map((r) => (
+                <option key={r.id} value={r.label}>
+                  {r.label}
+                </option>
+              ))}
+            </select>
+
+            <div style={{ position: 'relative', flex: 1, minWidth: 210 }}>
+              <Search
+                size={15}
+                color="var(--text-muted)"
+                style={{ position: 'absolute', left: 10, top: '50%', transform: 'translateY(-50%)' }}
+              />
+              <input
+                type="search"
+                className="input"
+                style={{ width: '100%', paddingLeft: 32 }}
+                placeholder="Поиск по животному, причине или препарату..."
+                value={search}
+                onChange={(e) => {
+                  setSearch(e.target.value);
+                  setPage(1);
+                }}
+              />
+            </div>
           </div>
         </div>
 
         {error && (
-          <div
-            className="info-banner"
-            style={{ marginBottom: 14, background: '#fee2e2', borderColor: '#fecaca', color: '#991b1b' }}
-          >
+          <div className="info-banner banner-error" style={{ marginBottom: 14 }}>
             <AlertTriangle size={18} style={{ flexShrink: 0 }} />
             <div>{error}</div>
           </div>
         )}
 
-        <div className="table-wrap">
+        <div className="mobile-scroll-hint">Листайте таблицу вправо для просмотра всех столбцов →</div>
+        <div className="table-wrap table-sticky-first">
           <table>
             <thead>
               <tr>

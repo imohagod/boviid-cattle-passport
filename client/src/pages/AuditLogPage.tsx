@@ -1,21 +1,11 @@
 import { useCallback, useEffect, useState } from 'react';
 import { AlertCircle, ExternalLink, Loader2, RefreshCw, Search } from 'lucide-react';
 import { fetchAuditLogs, type AuditLogItem, type AuditLogsResponse } from '../api/events.ts';
+import { ENTITY_TYPE_LABELS, formatLocalDateTime } from '../utils/formatters.ts';
 
 interface AuditLogPageProps {
   onOpenPassport: (animalId: number) => void;
 }
-
-const ENTITY_LABELS: Record<string, string> = {
-  origin: 'Происхождение',
-  insemination: 'Осеменение',
-  movement: 'Перемещение',
-  vet_treatment: 'Лечение',
-  vet_event: 'Ветмероприятие',
-  calving: 'Отёл',
-  milk_test: 'Контрольная дойка',
-  import_runs: 'Импорт Excel',
-};
 
 export function AuditLogPage({ onOpenPassport }: AuditLogPageProps) {
   const [data, setData] = useState<AuditLogsResponse | null>(null);
@@ -66,71 +56,71 @@ export function AuditLogPage({ onOpenPassport }: AuditLogPageProps) {
         </button>
       </div>
 
-      <div className="toolbar" style={{ marginBottom: 14 }}>
-        <select
-          className="select"
-          value={roleFilter}
-          onChange={(e) => {
-            setRoleFilter(e.target.value);
-            setPage(1);
-          }}
-          aria-label="Фильтр по роли"
-        >
-          <option value="all">Все роли</option>
-          {data?.facets.roles.map((r) => (
-            <option key={r} value={r}>
-              {r}
-            </option>
-          ))}
-        </select>
-
-        <select
-          className="select"
-          value={entityFilter}
-          onChange={(e) => {
-            setEntityFilter(e.target.value);
-            setPage(1);
-          }}
-          aria-label="Фильтр по типу события"
-        >
-          <option value="all">Все типы событий</option>
-          {data?.facets.entityTypes.map((et) => (
-            <option key={et} value={et}>
-              {ENTITY_LABELS[et] ?? et}
-            </option>
-          ))}
-        </select>
-
-        <div style={{ position: 'relative', flex: 1, minWidth: 220 }}>
-          <Search
-            size={15}
-            color="#64748b"
-            style={{ position: 'absolute', left: 10, top: '50%', transform: 'translateY(-50%)' }}
-          />
-          <input
-            type="search"
-            className="input"
-            style={{ width: '100%', paddingLeft: 32 }}
-            placeholder="Поиск по сотруднику, инв. №, ИНЖ или описанию..."
-            value={search}
+      <div className="filter-panel" style={{ marginBottom: 14 }}>
+        <div className="toolbar">
+          <select
+            className="select"
+            value={roleFilter}
             onChange={(e) => {
-              setSearch(e.target.value);
+              setRoleFilter(e.target.value);
               setPage(1);
             }}
-          />
+            aria-label="Фильтр по роли"
+          >
+            <option value="all">Все роли</option>
+            {data?.facets.roles.map((r) => (
+              <option key={r} value={r}>
+                {r}
+              </option>
+            ))}
+          </select>
+
+          <select
+            className="select"
+            value={entityFilter}
+            onChange={(e) => {
+              setEntityFilter(e.target.value);
+              setPage(1);
+            }}
+            aria-label="Фильтр по типу события"
+          >
+            <option value="all">Все типы событий</option>
+            {data?.facets.entityTypes.map((et) => (
+              <option key={et} value={et}>
+                {ENTITY_TYPE_LABELS[et] ?? et}
+              </option>
+            ))}
+          </select>
+
+          <div style={{ position: 'relative', flex: 1, minWidth: 220 }}>
+            <Search
+              size={15}
+              color="var(--text-muted)"
+              style={{ position: 'absolute', left: 10, top: '50%', transform: 'translateY(-50%)' }}
+            />
+            <input
+              type="search"
+              className="input"
+              style={{ width: '100%', paddingLeft: 32 }}
+              placeholder="Поиск по сотруднику, инв. №, ИНЖ или описанию..."
+              value={search}
+              onChange={(e) => {
+                setSearch(e.target.value);
+                setPage(1);
+              }}
+            />
+          </div>
         </div>
       </div>
 
       {error && (
-        <div
-          className="info-banner"
-          style={{ marginBottom: 14, background: '#fee2e2', borderColor: '#fecaca', color: '#991b1b' }}
-        >
+        <div className="info-banner banner-error" style={{ marginBottom: 14 }}>
           <AlertCircle size={18} style={{ flexShrink: 0 }} />
           <div>{error}</div>
         </div>
       )}
 
+      <div className="mobile-scroll-hint">Листайте таблицу вправо для просмотра всех столбцов →</div>
       <div className="table-wrap">
         <table>
           <thead>
@@ -155,7 +145,7 @@ export function AuditLogPage({ onOpenPassport }: AuditLogPageProps) {
               data?.items.map((item: AuditLogItem) => (
                 <tr key={item.id}>
                   <td className="mono" style={{ whiteSpace: 'nowrap', fontSize: 12 }}>
-                    {item.createdAt.replace('T', ' ').slice(0, 19)}
+                    {formatLocalDateTime(item.createdAt)}
                   </td>
                   <td>
                     <span className="tag blue">{item.userRole}</span>
@@ -180,16 +170,14 @@ export function AuditLogPage({ onOpenPassport }: AuditLogPageProps) {
                     )}
                   </td>
                   <td>
-                    <span className="tag">{ENTITY_LABELS[item.entityType] ?? item.entityType}</span>
+                    <span className="tag">{ENTITY_TYPE_LABELS[item.entityType] ?? item.entityType}</span>
                   </td>
                   <td>
                     <div style={{ fontWeight: 500 }}>{item.summary}</div>
                     {item.payload && (
-                      <details style={{ marginTop: 4, fontSize: 12, color: '#475569' }}>
-                        <summary style={{ cursor: 'pointer' }}>Подробности записи</summary>
-                        <pre style={{ margin: '4px 0 0', whiteSpace: 'pre-wrap', fontSize: 11 }}>
-                          {JSON.stringify(item.payload, null, 2)}
-                        </pre>
+                      <details className="code-details" style={{ marginTop: 4, fontSize: 12 }}>
+                        <summary>Подробности записи</summary>
+                        <pre>{JSON.stringify(item.payload, null, 2)}</pre>
                       </details>
                     )}
                   </td>

@@ -76,6 +76,10 @@ function parseAnimalId(raw: string | string[] | undefined): number | null {
   return Number.isInteger(id) && id > 0 ? id : null;
 }
 
+function isVaccinationName(name: string | null): boolean {
+  return Boolean(name && /вакцин/i.test(name));
+}
+
 function getAnimalBrief(animalId: number) {
   const db = getDb();
   return db
@@ -660,6 +664,8 @@ eventsRouter.post(
     const resultCanonical = resultRaw ? canonicalizeVetResult(resultRaw) : null;
     const inzhNorm = animal.inzh_raw ? normalizeInzh(animal.inzh_raw).norm : null;
     const actor = req.demoActor!;
+    const performedBy = optionalText(body.performedBy) ?? actor.userName;
+    const eventKind = isVaccinationName(eventName) ? 'vaccination' : 'diagnostic';
 
     let inTx = false;
     try {
@@ -671,8 +677,8 @@ eventsRouter.post(
           `INSERT INTO vet_events (
              animal_id, inzh_raw, inzh_norm, event_date, event_date_raw,
              event_name, method_or_drug, batch_series, result_raw,
-             result_canonical, match_status, source_row
-           ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'manual', NULL)`
+             result_canonical, event_kind, performed_by, match_status, source_row
+           ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'manual', NULL)`
         )
         .run(
           animalId,
@@ -684,7 +690,9 @@ eventsRouter.post(
           methodOrDrug,
           batchSeries,
           resultRaw,
-          resultCanonical
+          resultCanonical,
+          eventKind,
+          performedBy
         );
 
       const newId = Number(ins.lastInsertRowid);
@@ -699,12 +707,293 @@ eventsRouter.post(
         'create_vet_event',
         'vet_event',
         `Ветмероприятие от ${eventDate}: ${eventName} (${methodOrDrug}) для ${animalLabel(animal)}`,
-        JSON.stringify({ id: newId, eventDate, eventName, methodOrDrug, batchSeries, resultRaw })
+        JSON.stringify({ id: newId, eventDate, eventName, methodOrDrug, batchSeries, resultRaw, performedBy })
       );
 
       db.exec('COMMIT');
       inTx = false;
       res.status(201).json({ ok: true, id: newId });
+    } catch (err) {
+      if (inTx) db.exec('ROLLBACK');
+      throw err;
+    }
+  }
+);
+
+// 5б. Ветеринар: регистрация вакцинации (с датой следующей вакцинации и наблюдением)
+eventsRouter.post(
+  '/animals/:id/vaccinations',
+  requireRole(['veterinarian'], 'Регистрация вакцинации'),
+  (req, res) => {
+    const animalId = parseAnimalId(req.params.id);
+    if (!animalId) {
+      res.status(400).json({ ok: false, error: 'Некорректный идентификатор животного.' });
+      return;
+    }
+    const db = getDb();
+    const animal = getAnimalBrief(animalId);
+    if (!animal) {
+      res.status(404).json({ ok: false, error: 'Животное не найдено.' });
+      return;
+    }
+
+    const body = req.body as Record<string, unknown>;
+    const eventDate = optionalText(body.eventDate);
+    if (!isValidIsoDate(eventDate)) {
+      res.status(400).json({ ok: false, error: 'Укажите корректную дату вакцинации (ГГГГ-ММ-ДД).' });
+      return;
+    }
+
+    const vaccineName = optionalText(body.vaccineName);
+    if (!vaccineName) {
+      res.status(400).json({ ok: false, error: 'Поле «Название вакцины» обязательно.' });
+      return;
+    }
+
+    const performedBy = optionalText(body.performedBy);
+    if (!performedBy) {
+      res.status(400).json({ ok: false, error: 'Поле «Кто провёл» обязательно.' });
+      return;
+    }
+
+    const customEventName = optionalText(body.eventName);
+    const resolvedEventName = customEventName
+      ? isVaccinationName(customEventName)
+        ? customEventName
+        : `Вакцинация: ${customEventName}`
+      : `Вакцинация: ${vaccineName}`;
+
+    const batchSeries = optionalText(body.batchSeries);
+    const notes = optionalText(body.notes);
+
+    const nextVaccinationDate = optionalText(body.nextVaccinationDate);
+    if (nextVaccinationDate && !isValidIsoDate(nextVaccinationDate)) {
+      res.status(400).json({
+        ok: false,
+        error: 'Дата следующей вакцинации должна быть в формате ГГГГ-ММ-ДД.',
+      });
+      return;
+    }
+    if (nextVaccinationDate && nextVaccinationDate < eventDate) {
+      res.status(400).json({
+        ok: false,
+        error: 'Дата следующей вакцинации не может быть раньше даты проведения вакцинации.',
+      });
+      return;
+    }
+
+    const reactionObservation = optionalText(body.reactionObservation);
+    const reactionObservedDate = optionalText(body.reactionObservedDate);
+    if (reactionObservation && !reactionObservedDate) {
+      res.status(400).json({
+        ok: false,
+        error: 'Укажите дату наблюдения за реакцией животного.',
+      });
+      return;
+    }
+    if (reactionObservedDate && !reactionObservation) {
+      res.status(400).json({
+        ok: false,
+        error: 'Укажите описание наблюдаемого состояния животного.',
+      });
+      return;
+    }
+    if (reactionObservedDate && !isValidIsoDate(reactionObservedDate)) {
+      res.status(400).json({
+        ok: false,
+        error: 'Дата наблюдения должна быть в формате ГГГГ-ММ-ДД.',
+      });
+      return;
+    }
+    if (reactionObservedDate && reactionObservedDate < eventDate) {
+      res.status(400).json({
+        ok: false,
+        error: 'Дата наблюдения не может быть раньше даты вакцинации.',
+      });
+      return;
+    }
+
+    const inzhNorm = animal.inzh_raw ? normalizeInzh(animal.inzh_raw).norm : null;
+    const actor = req.demoActor!;
+
+    let inTx = false;
+    try {
+      db.exec('BEGIN IMMEDIATE');
+      inTx = true;
+
+      const ins = db
+        .prepare(
+          `INSERT INTO vet_events (
+             animal_id, inzh_raw, inzh_norm, event_date, event_date_raw,
+             event_name, method_or_drug, batch_series, result_raw, result_canonical,
+             event_kind, performed_by, next_vaccination_date, notes,
+             reaction_observation, reaction_observed_date, match_status, source_row
+           ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, NULL, NULL, 'vaccination', ?, ?, ?, ?, ?, 'manual', NULL)`
+        )
+        .run(
+          animalId,
+          animal.inzh_raw,
+          inzhNorm,
+          eventDate,
+          eventDate,
+          resolvedEventName,
+          vaccineName,
+          batchSeries,
+          performedBy,
+          nextVaccinationDate,
+          notes,
+          reactionObservation,
+          reactionObservedDate
+        );
+
+      const newId = Number(ins.lastInsertRowid);
+      db.prepare(
+        `INSERT INTO audit_logs (created_at, user_name, user_role, animal_id, action, entity_type, summary, payload_json)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
+      ).run(
+        new Date().toISOString(),
+        actor.userName,
+        actor.roleLabel,
+        animalId,
+        'create_vaccination',
+        'vaccination',
+        `Вакцинация от ${eventDate}: ${vaccineName} (провёл: ${performedBy}) для ${animalLabel(animal)}`,
+        JSON.stringify({
+          id: newId,
+          eventDate,
+          vaccineName,
+          eventName: resolvedEventName,
+          performedBy,
+          batchSeries,
+          nextVaccinationDate,
+          notes,
+          reactionObservation,
+          reactionObservedDate,
+        })
+      );
+
+      db.exec('COMMIT');
+      inTx = false;
+      res.status(201).json({ ok: true, id: newId });
+    } catch (err) {
+      if (inTx) db.exec('ROLLBACK');
+      throw err;
+    }
+  }
+);
+
+// 5в. Ветеринар: запись или обновление наблюдения после вакцинации
+eventsRouter.patch(
+  '/animals/:id/vaccinations/:eventId/observation',
+  requireRole(['veterinarian'], 'Фиксация наблюдения после вакцинации'),
+  (req, res) => {
+    const animalId = parseAnimalId(req.params.id);
+    const eventId = parseAnimalId(req.params.eventId);
+    if (!animalId || !eventId) {
+      res.status(400).json({ ok: false, error: 'Некорректный идентификатор животного или записи.' });
+      return;
+    }
+
+    const db = getDb();
+    const animal = getAnimalBrief(animalId);
+    if (!animal) {
+      res.status(404).json({ ok: false, error: 'Животное не найдено.' });
+      return;
+    }
+
+    const existing = db
+      .prepare(
+        `SELECT id, animal_id, event_date, event_name, method_or_drug, event_kind,
+                reaction_observation, reaction_observed_date
+         FROM vet_events
+         WHERE id = ? AND animal_id = ?`
+      )
+      .get(eventId, animalId) as
+      | {
+          id: number;
+          animal_id: number;
+          event_date: string | null;
+          event_name: string | null;
+          method_or_drug: string | null;
+          event_kind: string | null;
+          reaction_observation: string | null;
+          reaction_observed_date: string | null;
+        }
+      | undefined;
+
+    if (!existing) {
+      res.status(404).json({ ok: false, error: 'Запись о вакцинации не найдена.' });
+      return;
+    }
+
+    if (existing.event_kind !== 'vaccination' && !isVaccinationName(existing.event_name)) {
+      res.status(400).json({
+        ok: false,
+        error: 'Наблюдение после вакцинации можно прикрепить только к записи о вакцинации.',
+      });
+      return;
+    }
+
+    const body = req.body as Record<string, unknown>;
+    const reactionObservation = optionalText(body.reactionObservation);
+    if (!reactionObservation) {
+      res.status(400).json({ ok: false, error: 'Укажите описание наблюдения после вакцинации.' });
+      return;
+    }
+
+    const reactionObservedDate = optionalText(body.reactionObservedDate);
+    if (!isValidIsoDate(reactionObservedDate)) {
+      res.status(400).json({ ok: false, error: 'Укажите корректную дату наблюдения (ГГГГ-ММ-ДД).' });
+      return;
+    }
+
+    if (existing.event_date && isValidIsoDate(existing.event_date) && reactionObservedDate < existing.event_date) {
+      res.status(400).json({
+        ok: false,
+        error: `Дата наблюдения (${reactionObservedDate}) не может быть раньше даты вакцинации (${existing.event_date}).`,
+      });
+      return;
+    }
+
+    const actor = req.demoActor!;
+    let inTx = false;
+    try {
+      db.exec('BEGIN IMMEDIATE');
+      inTx = true;
+
+      db.prepare(
+        `UPDATE vet_events
+         SET reaction_observation = ?, reaction_observed_date = ?
+         WHERE id = ? AND animal_id = ?`
+      ).run(reactionObservation, reactionObservedDate, eventId, animalId);
+
+      db.prepare(
+        `INSERT INTO audit_logs (created_at, user_name, user_role, animal_id, action, entity_type, summary, payload_json)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
+      ).run(
+        new Date().toISOString(),
+        actor.userName,
+        actor.roleLabel,
+        animalId,
+        'update_vaccination_observation',
+        'vaccination',
+        `Зафиксировано наблюдение от ${reactionObservedDate} после вакцинации (${existing.method_or_drug ?? existing.event_name ?? 'вакцинация'}) для ${animalLabel(animal)}`,
+        JSON.stringify({
+          id: eventId,
+          before: {
+            reactionObservation: existing.reaction_observation,
+            reactionObservedDate: existing.reaction_observed_date,
+          },
+          after: {
+            reactionObservation,
+            reactionObservedDate,
+          },
+        })
+      );
+
+      db.exec('COMMIT');
+      inTx = false;
+      res.json({ ok: true, id: eventId });
     } catch (err) {
       if (inTx) db.exec('ROLLBACK');
       throw err;

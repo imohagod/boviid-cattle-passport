@@ -1,10 +1,15 @@
+import path from 'node:path';
+import type { DatabaseSync } from 'node:sqlite';
+import { fileURLToPath } from 'node:url';
 import { getDb } from '../db/connection.js';
 import { initDatabase } from '../db/schema.js';
 import { addDaysToIso } from '../import/normalizers.js';
 
-function runSeedDemo(): void {
-  const force = process.argv.includes('--force');
-  const db = getDb();
+export function seedDemoDatabase(
+  db: DatabaseSync,
+  options: { force?: boolean } = {}
+): boolean {
+  const force = Boolean(options.force);
   initDatabase(db);
 
   const existingRealRun = db
@@ -26,7 +31,7 @@ function runSeedDemo(): void {
     console.log(
       '[seed:demo] Демо-данные не смешиваются с реальным импортом. Для принудительной замены запустите с флагом --force.'
     );
-    return;
+    return false;
   }
 
   const today = new Date().toISOString().slice(0, 10);
@@ -291,10 +296,17 @@ function runSeedDemo(): void {
     db.exec('COMMIT');
     inTx = false;
     console.log('[seed:demo] Загружены вымышленные [ДЕМО] данные (5 животных, 1 бык, примеры событий).');
+    return true;
   } catch (err) {
     if (inTx) db.exec('ROLLBACK');
     throw err;
   }
 }
 
-runSeedDemo();
+const isDirectExecution =
+  typeof process.argv[1] === 'string' &&
+  path.resolve(process.argv[1]) === fileURLToPath(import.meta.url);
+
+if (isDirectExecution) {
+  seedDemoDatabase(getDb(), { force: process.argv.includes('--force') });
+}

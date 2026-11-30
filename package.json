@@ -3,6 +3,9 @@
   "version": "0.1.0",
   "private": true,
   "description": "Цифровой паспорт КРС — прототип хакатона",
+  "engines": {
+    "node": ">=24.0.0"
+  },
   "workspaces": [
     "server",
     "client"
@@ -15,6 +18,7 @@
     "start:share": "npm run build && npm run start --workspace=server",
     "build": "npm run build --workspace=server && npm run build --workspace=client",
     "seed:demo": "npm run seed:demo --workspace=server",
+    "create-admin": "npm run create-admin --workspace=server",
     "typecheck": "npm run typecheck --workspace=server && npm run typecheck --workspace=client"
   },
   "devDependencies": {

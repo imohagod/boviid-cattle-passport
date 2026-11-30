@@ -5,6 +5,8 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
 export const PORT = Number(process.env.PORT) || 3001;
+export const HOST = process.env.HOST || '0.0.0.0';
+export const AUTO_SEED_DEMO = process.env.AUTO_SEED_DEMO === 'true';
 export const ROOT_DIR = path.resolve(__dirname, '..', '..');
 export const DATA_DIR = process.env.DATA_DIR
   ? path.resolve(process.env.DATA_DIR)

@@ -55,11 +55,13 @@ export function HerdOverviewPage({
 
   if (loading && !overview) {
     return (
-      <section className="card" style={{ textAlign: 'center', padding: 36 }}>
-        <Loader2 size={24} className="spin" />
-        <p style={{ margin: '10px 0 0', color: '#475569' }}>
-          Расчёт показателей стада по данным локальной SQLite...
-        </p>
+      <section className="card">
+        <div className="state-box">
+          <Loader2 size={24} className="spin" />
+          <p style={{ margin: '10px 0 0' }}>
+            Расчёт показателей стада по данным локальной SQLite...
+          </p>
+        </div>
       </section>
     );
   }
@@ -67,7 +69,7 @@ export function HerdOverviewPage({
   if (error || healthError) {
     return (
       <section className="card">
-        <div className="info-banner" style={{ background: '#fee2e2', borderColor: '#fecaca', color: '#991b1b' }}>
+        <div className="info-banner banner-error">
           <AlertTriangle size={18} style={{ flexShrink: 0 }} />
           <div>
             <strong>Ошибка загрузки обзора стада:</strong> {error ?? healthError}
@@ -110,12 +112,12 @@ export function HerdOverviewPage({
       <section className="grid-4">
         <button
           type="button"
-          className="kpi-card kpi-clickable"
+          className="kpi-card kpi-clickable accent-green"
           onClick={() => onNavigateAnimals({ status: 'в стаде' })}
         >
           <div className="kpi-label">
             <span>В стаде сейчас</span>
-            <ArrowRight size={15} color="#0284c7" />
+            <ArrowRight size={15} color="var(--green)" />
           </div>
           <div className="kpi-value">{totals.activeAnimals.toLocaleString('ru-RU')}</div>
           <div className="kpi-note">
@@ -126,12 +128,12 @@ export function HerdOverviewPage({
 
         <button
           type="button"
-          className="kpi-card kpi-clickable"
+          className="kpi-card kpi-clickable accent-gold"
           onClick={() => onNavigateAnimals({ status: 'в стаде', issue: 'any_incomplete' })}
         >
           <div className="kpi-label">
             <span>Неполная история (в стаде)</span>
-            <ArrowRight size={15} color="#d97706" />
+            <ArrowRight size={15} color="var(--gold)" />
           </div>
           <div className="kpi-value">{totals.activeIncomplete.toLocaleString('ru-RU')}</div>
           <div className="kpi-note">
@@ -141,12 +143,12 @@ export function HerdOverviewPage({
 
         <button
           type="button"
-          className="kpi-card kpi-clickable"
+          className="kpi-card kpi-clickable accent-gold"
           onClick={() => onNavigateAnimals({ status: 'в стаде', issue: 'group_mismatch' })}
         >
           <div className="kpi-label">
             <span>Расхождение группы</span>
-            <ArrowRight size={15} color="#d97706" />
+            <ArrowRight size={15} color="var(--gold)" />
           </div>
           <div className="kpi-value">{totals.groupMismatches.toLocaleString('ru-RU')}</div>
           <div className="kpi-note">
@@ -154,10 +156,10 @@ export function HerdOverviewPage({
           </div>
         </button>
 
-        <div className="kpi-card">
+        <div className="kpi-card accent-navy">
           <div className="kpi-label">
             <span>Последняя контрольная дойка</span>
-            <Database size={15} color="#059669" />
+            <Database size={15} color="var(--green)" />
           </div>
           <div className="kpi-value">
             {milkSummary?.avgMilkKg !== null && milkSummary?.avgMilkKg !== undefined
@@ -166,7 +168,11 @@ export function HerdOverviewPage({
           </div>
           <div className="kpi-note">
             {milkSummary
-              ? `${milkSummary.latestTestDate} • ${milkSummary.cowsTested} коров • SCC≥400: ${milkSummary.highSccCount}`
+              ? `${milkSummary.latestTestDate} • ${milkSummary.cowsTested} коров • сомат. клетки (SCC ≥ 400): ${milkSummary.highSccCount}${
+                  (milkSummary.newerSingleTestsCount ?? 0) > 0
+                    ? ` • +${milkSummary.newerSingleTestsCount} одиночн./ручн. позже`
+                    : ''
+                }`
               : 'Нет данных контрольных доек'}
           </div>
         </div>
@@ -270,7 +276,8 @@ export function HerdOverviewPage({
           </div>
         </div>
 
-        <div className="table-wrap">
+        <div className="mobile-scroll-hint">Листайте таблицу вправо для просмотра всех столбцов →</div>
+        <div className="table-wrap table-sticky-first">
           <table>
             <thead>
               <tr>
@@ -330,7 +337,8 @@ export function HerdOverviewPage({
           </div>
         </div>
 
-        <div className="table-wrap">
+        <div className="mobile-scroll-hint">Листайте таблицу вправо для просмотра всех столбцов →</div>
+        <div className="table-wrap table-sticky-first">
           <table>
             <thead>
               <tr>
@@ -346,11 +354,11 @@ export function HerdOverviewPage({
                 <tr key={r.code}>
                   <td>
                     <span className={`tag ${SEVERITY_BADGE[r.severity] ?? ''}`}>{r.label}</span>
-                    <div style={{ fontSize: 12, color: '#475569', marginTop: 4 }}>
+                    <div style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 4 }}>
                       {r.description}
                     </div>
                   </td>
-                  <td style={{ fontSize: 13, color: '#475569' }}>{r.applicabilityNote}</td>
+                  <td style={{ fontSize: 13, color: 'var(--text-secondary)' }}>{r.applicabilityNote}</td>
                   <td className="mono">
                     <strong>{r.activeCount}</strong>
                   </td>
@@ -358,8 +366,7 @@ export function HerdOverviewPage({
                   <td>
                     <button
                       type="button"
-                      className="btn btn-outline"
-                      style={{ padding: '6px 10px', fontSize: 12 }}
+                      className="btn btn-outline btn-sm"
                       onClick={() =>
                         onNavigateAnimals({
                           status: r.activeCount > 0 ? 'в стаде' : 'all',
@@ -398,7 +405,8 @@ export function HerdOverviewPage({
             </button>
           </div>
 
-          <div className="table-wrap">
+          <div className="mobile-scroll-hint">Листайте таблицу вправо для просмотра всех столбцов →</div>
+          <div className="table-wrap table-sticky-first">
             <table>
               <thead>
                 <tr>

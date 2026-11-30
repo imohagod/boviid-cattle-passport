@@ -14,6 +14,12 @@ export const APP_TABLES = [
   'import_issues',
   'audit_logs',
   'manual_tasks',
+  'finance_incomes',
+  'finance_expenses',
+  'users',
+  'user_sessions',
+  'login_logs',
+  'feeding_records',
 ] as const;
 
 function ensureColumn(db: DatabaseSync, table: string, column: string, definition: string): void {
@@ -153,6 +159,12 @@ export function initDatabase(db: DatabaseSync): void {
       batch_series TEXT,
       result_raw TEXT,
       result_canonical TEXT,
+      event_kind TEXT,
+      performed_by TEXT,
+      next_vaccination_date TEXT,
+      notes TEXT,
+      reaction_observation TEXT,
+      reaction_observed_date TEXT,
       match_status TEXT NOT NULL DEFAULT 'pending',
       source_row INTEGER
     );
@@ -240,6 +252,82 @@ export function initDatabase(db: DatabaseSync): void {
       created_at TEXT NOT NULL DEFAULT (datetime('now')),
       updated_at TEXT NOT NULL DEFAULT (datetime('now'))
     );
+
+    CREATE TABLE IF NOT EXISTS finance_incomes (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      period_start TEXT NOT NULL,
+      period_end TEXT NOT NULL,
+      milk_kg REAL NOT NULL,
+      price_per_kg REAL NOT NULL,
+      total_amount REAL NOT NULL,
+      comment TEXT,
+      created_by_role TEXT NOT NULL,
+      created_by_user TEXT NOT NULL,
+      created_at TEXT NOT NULL DEFAULT (datetime('now')),
+      updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+    );
+
+    CREATE TABLE IF NOT EXISTS finance_expenses (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      period_start TEXT NOT NULL,
+      period_end TEXT NOT NULL,
+      category TEXT NOT NULL,
+      amount REAL NOT NULL,
+      comment TEXT,
+      created_by_role TEXT NOT NULL,
+      created_by_user TEXT NOT NULL,
+      created_at TEXT NOT NULL DEFAULT (datetime('now')),
+      updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+    );
+
+    CREATE TABLE IF NOT EXISTS users (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      login TEXT NOT NULL UNIQUE,
+      login_norm TEXT NOT NULL UNIQUE,
+      full_name TEXT NOT NULL,
+      role TEXT NOT NULL,
+      password_hash TEXT NOT NULL,
+      is_active INTEGER NOT NULL DEFAULT 1,
+      created_by_user_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+      created_at TEXT NOT NULL DEFAULT (datetime('now')),
+      updated_at TEXT NOT NULL DEFAULT (datetime('now')),
+      disabled_at TEXT
+    );
+
+    CREATE TABLE IF NOT EXISTS user_sessions (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      token_hash TEXT NOT NULL UNIQUE,
+      created_at TEXT NOT NULL DEFAULT (datetime('now')),
+      expires_at TEXT NOT NULL,
+      revoked_at TEXT
+    );
+
+    CREATE TABLE IF NOT EXISTS login_logs (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      session_id INTEGER REFERENCES user_sessions(id) ON DELETE SET NULL,
+      login_snapshot TEXT NOT NULL,
+      full_name_snapshot TEXT NOT NULL,
+      role_snapshot TEXT NOT NULL,
+      login_at TEXT NOT NULL DEFAULT (datetime('now')),
+      logout_at TEXT,
+      logout_reason TEXT
+    );
+
+    CREATE TABLE IF NOT EXISTS feeding_records (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      group_name TEXT NOT NULL,
+      feed_type TEXT NOT NULL,
+      quantity_kg REAL NOT NULL,
+      period_start TEXT NOT NULL,
+      period_end TEXT NOT NULL,
+      comment TEXT,
+      created_by_role TEXT NOT NULL,
+      created_by_user TEXT NOT NULL,
+      created_at TEXT NOT NULL DEFAULT (datetime('now')),
+      updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+    );
   `);
 
   ensureColumn(db, 'animals', 'birth_date_raw', 'TEXT');
@@ -252,6 +340,12 @@ export function initDatabase(db: DatabaseSync): void {
   ensureColumn(db, 'milk_tests', 'test_date_raw', 'TEXT');
   ensureColumn(db, 'vet_treatments', 'event_date_raw', 'TEXT');
   ensureColumn(db, 'vet_events', 'event_date_raw', 'TEXT');
+  ensureColumn(db, 'vet_events', 'event_kind', 'TEXT');
+  ensureColumn(db, 'vet_events', 'performed_by', 'TEXT');
+  ensureColumn(db, 'vet_events', 'next_vaccination_date', 'TEXT');
+  ensureColumn(db, 'vet_events', 'notes', 'TEXT');
+  ensureColumn(db, 'vet_events', 'reaction_observation', 'TEXT');
+  ensureColumn(db, 'vet_events', 'reaction_observed_date', 'TEXT');
   ensureColumn(db, 'movements', 'event_date_raw', 'TEXT');
   ensureColumn(db, 'disposals', 'event_date_raw', 'TEXT');
   ensureColumn(db, 'disposals', 'live_weight_raw', 'TEXT');
@@ -275,5 +369,14 @@ export function initDatabase(db: DatabaseSync): void {
     CREATE INDEX IF NOT EXISTS idx_audit_logs_animal ON audit_logs(animal_id);
     CREATE INDEX IF NOT EXISTS idx_manual_tasks_animal ON manual_tasks(animal_id);
     CREATE INDEX IF NOT EXISTS idx_manual_tasks_status ON manual_tasks(status);
+    CREATE INDEX IF NOT EXISTS idx_finance_incomes_period ON finance_incomes(period_start, period_end);
+    CREATE INDEX IF NOT EXISTS idx_finance_expenses_period ON finance_expenses(period_start, period_end);
+    CREATE INDEX IF NOT EXISTS idx_finance_expenses_category ON finance_expenses(category);
+    CREATE INDEX IF NOT EXISTS idx_users_role ON users(role);
+    CREATE INDEX IF NOT EXISTS idx_user_sessions_user ON user_sessions(user_id);
+    CREATE INDEX IF NOT EXISTS idx_login_logs_user_time ON login_logs(user_id, login_at DESC);
+    CREATE INDEX IF NOT EXISTS idx_login_logs_session ON login_logs(session_id);
+    CREATE INDEX IF NOT EXISTS idx_feeding_records_group_period ON feeding_records(group_name, period_start, period_end);
+    CREATE INDEX IF NOT EXISTS idx_feeding_records_period ON feeding_records(period_start, period_end);
   `);
 }

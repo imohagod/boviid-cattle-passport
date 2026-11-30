@@ -83,6 +83,7 @@ export interface TimelineEvent {
     | 'milk_test'
     | 'vet_treatment'
     | 'vet_event'
+    | 'vaccination'
     | 'movement'
     | 'disposal';
   categoryLabel: string;
@@ -165,6 +166,8 @@ export interface AnimalPassportResponse {
   }>;
   vetTreatments: Array<Record<string, unknown>>;
   vetEvents: Array<Record<string, unknown>>;
+  vaccinations?: Array<Record<string, unknown>>;
+  diagnosticVetEvents?: Array<Record<string, unknown>>;
   movements: Array<Record<string, unknown>>;
   disposals: Array<Record<string, unknown>>;
   timeline: TimelineEvent[];

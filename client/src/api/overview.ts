@@ -21,6 +21,7 @@ export interface OverviewResponse {
     avgMilkKg: number | null;
     totalMilkKg: number | null;
     highSccCount: number;
+    newerSingleTestsCount?: number;
   } | null;
   byStatus: Array<{ status: string; count: number; sharePct: number }>;
   byGroupActive: Array<{

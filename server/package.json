@@ -3,11 +3,15 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
+  "engines": {
+    "node": ">=24.0.0"
+  },
   "scripts": {
     "dev": "tsx watch src/index.ts",
     "build": "tsc",
     "start": "node dist/index.js",
     "seed:demo": "tsx src/scripts/seedDemo.ts",
+    "create-admin": "tsx src/scripts/createAdmin.ts",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {

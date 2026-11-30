@@ -7,6 +7,11 @@ export const tasksRouter = Router();
 
 const VALID_ROLES = new Set(DEMO_ROLES.map((r) => r.label));
 const VALID_MANUAL_STATUSES = new Set(['open', 'in_progress', 'done']);
+const MANUAL_STATUS_LABELS: Record<string, string> = {
+  open: 'Открыта',
+  in_progress: 'В работе',
+  done: 'Выполнена',
+};
 
 function isValidIsoDate(val: unknown): val is string {
   if (typeof val !== 'string') return false;
@@ -239,7 +244,7 @@ tasksRouter.patch(
         existing.animal_id,
         'update_manual_task_status',
         'manual_task',
-        `Статус задачи «${existing.title}»: ${existing.status} → ${nextStatus}`,
+        `Статус задачи «${existing.title}»: ${MANUAL_STATUS_LABELS[existing.status] ?? existing.status} → ${MANUAL_STATUS_LABELS[nextStatus] ?? nextStatus}`,
         JSON.stringify({ id: taskId, beforeStatus: existing.status, afterStatus: nextStatus })
       );
 

@@ -6,8 +6,16 @@ data/
 data/*.db
 data/*.db-wal
 data/*.db-shm
+*.db
+*.db-wal
+*.db-shm
+*.sqlite
+*.sqlite3
+*.bak
+*.bak-*
 reference/
 *.xlsx
+*.xls
 .env
 .env.*
 *.local

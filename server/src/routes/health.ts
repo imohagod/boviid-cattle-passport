@@ -7,7 +7,7 @@ import { APP_TABLES } from '../db/schema.js';
 
 export const healthRouter = Router();
 
-healthRouter.get('/health', (_req, res) => {
+healthRouter.get('/health', (req, res) => {
   const db = getDb();
 
   const tablesResult = db
@@ -15,6 +15,31 @@ healthRouter.get('/health', (_req, res) => {
       "SELECT COUNT(*) as total FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'"
     )
     .get() as { total: number };
+
+  if (req.hasAccounts && !req.authSession) {
+    res.json({
+      ok: true,
+      service: 'cattle-passport-server',
+      dbReady: true,
+      dbFile: 'data/cattle_passport.db',
+      tablesCount: tablesResult.total,
+      counts: {},
+      referenceExcelExists: false,
+      isDemoSeed: false,
+      authRequired: true,
+      implementedStage: 5,
+      features: {
+        sqlite: true,
+        excelImport: true,
+        realAnimalsRegistry: true,
+        animalPassport: true,
+        rolePermissions: true,
+        tasksEngine: true,
+      },
+      timestamp: new Date().toISOString(),
+    });
+    return;
+  }
 
   const counts: Record<string, number> = {};
   for (const table of APP_TABLES) {

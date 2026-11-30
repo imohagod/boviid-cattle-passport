@@ -127,7 +127,25 @@ export interface AnimalSummaryItem {
 }
 
 export function getDataReferenceDate(db: DatabaseSync): string {
-  const row = db
+  const importedRow = db
+    .prepare(
+      `SELECT MAX(d) as max_date FROM (
+         SELECT MAX(event_date) as d FROM movements WHERE match_status != 'manual'
+         UNION ALL SELECT MAX(test_date) FROM milk_tests WHERE match_status != 'manual'
+         UNION ALL SELECT MAX(event_date) FROM inseminations WHERE match_status != 'manual'
+         UNION ALL SELECT MAX(calving_date) FROM calvings WHERE match_status != 'manual'
+         UNION ALL SELECT MAX(event_date) FROM vet_events WHERE match_status != 'manual'
+         UNION ALL SELECT MAX(event_date) FROM vet_treatments WHERE match_status != 'manual'
+         UNION ALL SELECT MAX(birth_date) FROM animals WHERE source_row IS NOT NULL
+       )`
+    )
+    .get() as { max_date: string | null } | undefined;
+
+  if (importedRow?.max_date) {
+    return importedRow.max_date;
+  }
+
+  const fallbackRow = db
     .prepare(
       `SELECT MAX(d) as max_date FROM (
          SELECT MAX(event_date) as d FROM movements
@@ -135,12 +153,13 @@ export function getDataReferenceDate(db: DatabaseSync): string {
          UNION ALL SELECT MAX(event_date) FROM inseminations
          UNION ALL SELECT MAX(calving_date) FROM calvings
          UNION ALL SELECT MAX(event_date) FROM vet_events
+         UNION ALL SELECT MAX(event_date) FROM vet_treatments
          UNION ALL SELECT MAX(birth_date) FROM animals
        )`
     )
     .get() as { max_date: string | null } | undefined;
 
-  return row?.max_date ?? new Date().toISOString().slice(0, 10);
+  return fallbackRow?.max_date ?? new Date().toISOString().slice(0, 10);
 }
 
 export function loadAnimalSummaries(db: DatabaseSync): {
@@ -522,25 +541,69 @@ export function buildOverview(db: DatabaseSync) {
 
   const groupMismatches = active.filter((a) => a.issueCodes.includes('group_mismatch'));
 
-  const milkRow = db
+  const milkDateCounts = db
     .prepare(
-      `SELECT test_date,
-              COUNT(*) as cows_tested,
-              ROUND(AVG(milk_kg), 2) as avg_milk_kg,
-              ROUND(SUM(milk_kg), 1) as total_milk_kg,
-              SUM(CASE WHEN scc >= 400 THEN 1 ELSE 0 END) as high_scc_count
+      `SELECT test_date, COUNT(*) as cnt
        FROM milk_tests
-       WHERE test_date = (SELECT MAX(test_date) FROM milk_tests)`
+       WHERE milk_kg IS NOT NULL AND test_date IS NOT NULL
+       GROUP BY test_date
+       ORDER BY test_date DESC`
     )
-    .get() as
-    | {
-        test_date: string | null;
-        cows_tested: number;
-        avg_milk_kg: number | null;
-        total_milk_kg: number | null;
-        high_scc_count: number;
-      }
-    | undefined;
+    .all() as Array<{ test_date: string; cnt: number }>;
+
+  let selectedMilkDate: string | null = null;
+  if (milkDateCounts.length > 0) {
+    const maxDailyCount = milkDateCounts.reduce((m, r) => (r.cnt > m ? r.cnt : m), 0);
+    if (maxDailyCount >= 20) {
+      const massThreshold = Math.max(10, Math.round(maxDailyCount * 0.1));
+      selectedMilkDate =
+        milkDateCounts.find((r) => r.cnt >= massThreshold)?.test_date ??
+        milkDateCounts[0].test_date;
+    } else {
+      const latestImportedMilk = db
+        .prepare(
+          `SELECT MAX(test_date) as d
+           FROM milk_tests
+           WHERE milk_kg IS NOT NULL AND test_date IS NOT NULL AND match_status != 'manual'`
+        )
+        .get() as { d: string | null } | undefined;
+      selectedMilkDate = latestImportedMilk?.d ?? milkDateCounts[0].test_date;
+    }
+  }
+
+  const milkRow = selectedMilkDate
+    ? (db
+        .prepare(
+          `SELECT test_date,
+                  COUNT(*) as cows_tested,
+                  ROUND(AVG(milk_kg), 2) as avg_milk_kg,
+                  ROUND(SUM(milk_kg), 1) as total_milk_kg,
+                  SUM(CASE WHEN scc >= 400 THEN 1 ELSE 0 END) as high_scc_count
+           FROM milk_tests
+           WHERE test_date = ? AND milk_kg IS NOT NULL`
+        )
+        .get(selectedMilkDate) as
+        | {
+            test_date: string | null;
+            cows_tested: number;
+            avg_milk_kg: number | null;
+            total_milk_kg: number | null;
+            high_scc_count: number;
+          }
+        | undefined)
+    : undefined;
+
+  const newerSingleTestsCount = selectedMilkDate
+    ? ((
+        db
+          .prepare(
+            `SELECT COUNT(*) as cnt
+             FROM milk_tests
+             WHERE milk_kg IS NOT NULL AND test_date > ?`
+          )
+          .get(selectedMilkDate) as { cnt: number }
+      ).cnt ?? 0)
+    : 0;
 
   const unmatchedRow = db
     .prepare(
@@ -576,6 +639,7 @@ export function buildOverview(db: DatabaseSync) {
           avgMilkKg: milkRow.avg_milk_kg,
           totalMilkKg: milkRow.total_milk_kg,
           highSccCount: milkRow.high_scc_count,
+          newerSingleTestsCount,
         }
       : null,
     byStatus,

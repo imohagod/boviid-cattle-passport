@@ -56,7 +56,7 @@ export interface ImportIssuesResponse {
   total: number;
   page: number;
   pageSize: number;
-  issueTypes: Array<{ issue_type: string; severity: string; count: number }>;
+  issueTypes: Array<{ issue_type: string; label?: string; severity: string; count: number }>;
   items: ImportIssueItem[];
 }
 
@@ -68,18 +68,27 @@ async function parseJsonOrThrow<T>(response: Response): Promise<T> {
   return payload;
 }
 
-export async function importReferenceExcel(replace = false): Promise<ImportRunResult> {
+export async function importReferenceExcel(
+  replace = false,
+  headers?: Record<string, string>
+): Promise<ImportRunResult> {
   const response = await fetch(`/api/import/reference?replace=${replace ? 'true' : 'false'}`, {
     method: 'POST',
+    headers,
   });
   return parseJsonOrThrow<ImportRunResult>(response);
 }
 
-export async function uploadExcelFile(file: File, replace = false): Promise<ImportRunResult> {
+export async function uploadExcelFile(
+  file: File,
+  replace = false,
+  headers?: Record<string, string>
+): Promise<ImportRunResult> {
   const form = new FormData();
   form.append('file', file);
   const response = await fetch(`/api/import/upload?replace=${replace ? 'true' : 'false'}`, {
     method: 'POST',
+    headers,
     body: form,
   });
   return parseJsonOrThrow<ImportRunResult>(response);

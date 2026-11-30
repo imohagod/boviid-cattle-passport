@@ -133,6 +133,28 @@ export function createVetEvent(
   return sendMutation(`/api/animals/${animalId}/vet-events`, 'POST', body, headers);
 }
 
+export function createVaccination(
+  animalId: number,
+  body: Record<string, unknown>,
+  headers: Record<string, string>
+) {
+  return sendMutation(`/api/animals/${animalId}/vaccinations`, 'POST', body, headers);
+}
+
+export function updateVaccinationObservation(
+  animalId: number,
+  eventId: number,
+  body: Record<string, unknown>,
+  headers: Record<string, string>
+) {
+  return sendMutation(
+    `/api/animals/${animalId}/vaccinations/${eventId}/observation`,
+    'PATCH',
+    body,
+    headers
+  );
+}
+
 export function createCalving(
   animalId: number,
   body: Record<string, unknown>,

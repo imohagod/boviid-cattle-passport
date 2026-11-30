@@ -1,4 +1,9 @@
-import { createContext, useContext, useState, type ReactNode } from 'react';
+import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from 'react';
+import {
+  fetchAuthMe,
+  logoutAccount,
+  type AuthenticatedUser,
+} from '../api/auth.ts';
 
 export type DemoRole = 'zootechnician' | 'veterinarian' | 'operator' | 'manager';
 
@@ -20,6 +25,8 @@ export const DEMO_ROLE_DEFINITIONS: DemoRoleDefinition[] = [
       'Уточнение происхождения (родители, поступление, примечание)',
       'Внесение осеменений и результатов УЗИ',
       'Внесение перемещений между группами',
+      'Импорт и обновление данных из Excel',
+      'Учёт кормления и сравнение с контрольными дойками',
     ],
     description: 'Племенной учёт, происхождение, осеменения и переводы.',
   },
@@ -30,7 +37,7 @@ export const DEMO_ROLE_DEFINITIONS: DemoRoleDefinition[] = [
     permissions: [
       'Просмотр паспортов, обзора и ветеринарной истории',
       'Внесение диагнозов и лечения (ожидание по молоку)',
-      'Внесение вакцинаций и ветмероприятий',
+      'Внесение вакцинаций (с датой следующей и наблюдениями) и анализов',
     ],
     description: 'Заболевания, лечение, вакцинации и исследования.',
   },
@@ -53,8 +60,11 @@ export const DEMO_ROLE_DEFINITIONS: DemoRoleDefinition[] = [
       'Просмотр обзора стада и численности по группам',
       'Просмотр всех паспортов и качества данных',
       'Просмотр полного журнала изменений',
+      'Ведение раздела «Доходы и расходы» (в тенге ₸)',
+      'Журнал посещений и учётные записи сотрудников',
+      'Учёт кормления и сравнение с контрольными дойками',
     ],
-    description: 'Только контроль и аналитика (без внесения событий).',
+    description: 'Контроль, аналитика, посещения сотрудников и финансы (без внесения событий по животным).',
   },
 ];
 
@@ -65,6 +75,13 @@ interface RoleContextValue {
   setRole: (role: DemoRole) => void;
   setUserName: (name: string) => void;
   getHeaders: () => Record<string, string>;
+  authLoading: boolean;
+  hasAccounts: boolean;
+  authenticated: boolean;
+  authUser: AuthenticatedUser | null;
+  refreshAuth: () => Promise<void>;
+  applyAuthenticatedSession: (user: AuthenticatedUser) => void;
+  logout: () => Promise<void>;
 }
 
 const RoleContext = createContext<RoleContextValue | null>(null);
@@ -73,7 +90,7 @@ const STORAGE_ROLE_KEY = 'cattle_demo_role';
 const STORAGE_USER_KEY = 'cattle_demo_user';
 
 export function RoleProvider({ children }: { children: ReactNode }) {
-  const [role, setRoleState] = useState<DemoRole>(() => {
+  const [demoRole, setDemoRoleState] = useState<DemoRole>(() => {
     const saved = localStorage.getItem(STORAGE_ROLE_KEY) as DemoRole | null;
     if (saved && DEMO_ROLE_DEFINITIONS.some((r) => r.id === saved)) {
       return saved;
@@ -81,35 +98,99 @@ export function RoleProvider({ children }: { children: ReactNode }) {
     return 'zootechnician';
   });
 
-  const roleMeta =
-    DEMO_ROLE_DEFINITIONS.find((r) => r.id === role) ?? DEMO_ROLE_DEFINITIONS[0];
+  const demoRoleMeta =
+    DEMO_ROLE_DEFINITIONS.find((r) => r.id === demoRole) ?? DEMO_ROLE_DEFINITIONS[0];
 
-  const [userName, setUserNameState] = useState<string>(() => {
-    return localStorage.getItem(STORAGE_USER_KEY) || roleMeta.defaultUserName;
+  const [demoUserName, setDemoUserNameState] = useState<string>(() => {
+    return localStorage.getItem(STORAGE_USER_KEY) || demoRoleMeta.defaultUserName;
   });
 
+  const [authLoading, setAuthLoading] = useState<boolean>(true);
+  const [hasAccounts, setHasAccounts] = useState<boolean>(false);
+  const [authUser, setAuthUser] = useState<AuthenticatedUser | null>(null);
+
+  const refreshAuth = useCallback(async () => {
+    setAuthLoading(true);
+    try {
+      const me = await fetchAuthMe();
+      setHasAccounts(me.hasAccounts);
+      setAuthUser(me.user);
+    } catch {
+      // Keep prior state if health/auth check fails temporarily
+    } finally {
+      setAuthLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    void refreshAuth();
+  }, [refreshAuth]);
+
   const setRole = (nextRole: DemoRole) => {
+    if (hasAccounts) return;
     const nextMeta =
       DEMO_ROLE_DEFINITIONS.find((r) => r.id === nextRole) ?? DEMO_ROLE_DEFINITIONS[0];
-    setRoleState(nextRole);
+    setDemoRoleState(nextRole);
     localStorage.setItem(STORAGE_ROLE_KEY, nextRole);
-    setUserNameState(nextMeta.defaultUserName);
+    setDemoUserNameState(nextMeta.defaultUserName);
     localStorage.setItem(STORAGE_USER_KEY, nextMeta.defaultUserName);
   };
 
   const setUserName = (name: string) => {
-    setUserNameState(name);
+    if (hasAccounts) return;
+    setDemoUserNameState(name);
     localStorage.setItem(STORAGE_USER_KEY, name);
   };
 
-  const getHeaders = (): Record<string, string> => ({
-    'X-Demo-Role': role,
-    'X-Demo-User': encodeURIComponent(userName.trim() || roleMeta.defaultUserName),
-  });
+  const applyAuthenticatedSession = useCallback((user: AuthenticatedUser) => {
+    setHasAccounts(true);
+    setAuthUser(user);
+    setAuthLoading(false);
+  }, []);
+
+  const logout = useCallback(async () => {
+    await logoutAccount();
+    setAuthUser(null);
+    await refreshAuth();
+  }, [refreshAuth]);
+
+  const authenticated = Boolean(authUser);
+  const role: DemoRole = authUser ? authUser.role : demoRole;
+  const roleMeta =
+    DEMO_ROLE_DEFINITIONS.find((r) => r.id === role) ?? DEMO_ROLE_DEFINITIONS[0];
+  const userName = authUser
+    ? authUser.fullName
+    : hasAccounts
+      ? 'Вход не выполнен'
+      : demoUserName;
+
+  const getHeaders = (): Record<string, string> => {
+    if (hasAccounts || authUser) {
+      return {};
+    }
+    return {
+      'X-Demo-Role': demoRole,
+      'X-Demo-User': encodeURIComponent(demoUserName.trim() || demoRoleMeta.defaultUserName),
+    };
+  };
 
   return (
     <RoleContext.Provider
-      value={{ role, roleMeta, userName, setRole, setUserName, getHeaders }}
+      value={{
+        role,
+        roleMeta,
+        userName,
+        setRole,
+        setUserName,
+        getHeaders,
+        authLoading,
+        hasAccounts,
+        authenticated,
+        authUser,
+        refreshAuth,
+        applyAuthenticatedSession,
+        logout,
+      }}
     >
       {children}
     </RoleContext.Provider>

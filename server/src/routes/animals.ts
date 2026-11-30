@@ -22,6 +22,7 @@ interface TimelineEvent {
     | 'milk_test'
     | 'vet_treatment'
     | 'vet_event'
+    | 'vaccination'
     | 'movement'
     | 'disposal';
   categoryLabel: string;
@@ -406,6 +407,51 @@ animalsRouter.get('/:id', (req, res) => {
     );
   }
 
+  const auditLogs = db
+    .prepare(
+      `SELECT id, created_at, user_name, user_role, action, entity_type, summary, payload_json
+       FROM audit_logs
+       WHERE animal_id = ?
+       ORDER BY id DESC`
+    )
+    .all(id) as Array<{
+    id: number;
+    created_at: string;
+    user_name: string;
+    user_role: string;
+    action: string;
+    entity_type: string;
+    summary: string;
+    payload_json: string | null;
+  }>;
+
+  const manualAuthorMap = new Map<string, string>();
+  for (const log of auditLogs) {
+    if (!log.payload_json) continue;
+    try {
+      const payload = JSON.parse(log.payload_json) as { id?: unknown };
+      if (payload && payload.id !== undefined && payload.id !== null) {
+        const key = `${log.entity_type}:${String(payload.id)}`;
+        if (!manualAuthorMap.has(key)) {
+          manualAuthorMap.set(key, `${log.user_name} (${log.user_role})`);
+        }
+      }
+    } catch {
+      // Ignore invalid JSON payloads in historical logs
+    }
+  }
+
+  function resolveManualAuthor(entityType: string, rowId: unknown, explicitName?: unknown): string {
+    const fromAudit = manualAuthorMap.get(`${entityType}:${String(rowId)}`);
+    if (fromAudit) {
+      return `Ручной ввод: ${fromAudit}`;
+    }
+    if (typeof explicitName === 'string' && explicitName.trim()) {
+      return `Ручной ввод: ${explicitName.trim()}`;
+    }
+    return 'Ручной ввод';
+  }
+
   // Build unified chronological timeline strictly from reliably linked events
   const timeline: TimelineEvent[] = [];
 
@@ -454,7 +500,12 @@ animalsRouter.get('/:id', (req, res) => {
       title: `Осеменение (бык: ${bullLabel})`,
       details: `Выявление: ${String(ins.detection_method ?? '—')}${ins.sexed_semen ? ', сексированное семя' : ''}${ins.ultrasound_result ? `. УЗИ (${String(ins.ultrasound_date ?? ins.ultrasound_date_raw ?? '—')}): ${String(ins.ultrasound_result)}` : '. УЗИ: не внесено'}`,
       sourceSheet: ins.match_status === 'manual' ? 'Ручной ввод (Осеменения)' : 'Осеменения',
-      sourceAuthor: ins.technician ? `Техник: ${String(ins.technician)}` : 'Техник-осеменатор',
+      sourceAuthor:
+        ins.match_status === 'manual'
+          ? resolveManualAuthor('insemination', ins.id, ins.technician)
+          : ins.technician
+            ? `Техник: ${String(ins.technician)}`
+            : 'Техник-осеменатор',
       sourceRow: (ins.source_row as number | null) ?? null,
     });
   }
@@ -469,7 +520,10 @@ animalsRouter.get('/:id', (req, res) => {
       title: `Отёл (лактация № ${c.lactation_number ?? '—'})`,
       details: `Ход: ${String(c.calving_ease ?? '—')}, телёнок: ${String(c.calf_sex_raw ?? '—')}${c.calf_weight_kg !== null ? `, вес ${String(c.calf_weight_kg)} кг` : ''}${c.calf_inv_raw ? `, инв. № ${String(c.calf_inv_raw)}` : ''}${c.note ? ` (${String(c.note)})` : ''}`,
       sourceSheet: c.match_status === 'manual' ? 'Ручной ввод (Отёлы)' : 'Отёлы',
-      sourceAuthor: 'Оператор родильного отделения',
+      sourceAuthor:
+        c.match_status === 'manual'
+          ? resolveManualAuthor('calving', c.id)
+          : 'Оператор родильного отделения',
       sourceRow: (c.source_row as number | null) ?? null,
     });
   }
@@ -482,9 +536,12 @@ animalsRouter.get('/:id', (req, res) => {
       category: 'milk_test',
       categoryLabel: 'Контрольная дойка',
       title: `Контрольная дойка: ${m.milk_kg !== null ? `${String(m.milk_kg)} кг` : String(m.milk_raw ?? '—')}`,
-      details: `Лактация: ${m.lactation_number ?? '—'}, DIM: ${m.dim ?? '—'}${m.fat_pct !== null ? `, жир ${String(m.fat_pct)}%` : ''}${m.protein_pct !== null ? `, белок ${String(m.protein_pct)}%` : ''}${m.scc !== null ? `, SCC ${String(m.scc)} тыс./мл` : ' (без лабораторных данных)'}`,
+      details: `Лактация: ${m.lactation_number ?? '—'}, дней доения (DIM): ${m.dim ?? '—'}${m.fat_pct !== null ? `, жир ${String(m.fat_pct)}%` : ''}${m.protein_pct !== null ? `, белок ${String(m.protein_pct)}%` : ''}${m.scc !== null ? `, сомат. клетки (SCC) ${String(m.scc)} тыс./мл` : ' (без лабораторных данных)'}`,
       sourceSheet: m.match_status === 'manual' ? 'Ручной ввод (Контрольные дойки)' : 'Контрольные дойки',
-      sourceAuthor: 'Система доения + лаборатория',
+      sourceAuthor:
+        m.match_status === 'manual'
+          ? resolveManualAuthor('milk_test', m.id)
+          : 'Система доения + лаборатория',
       sourceRow: (m.source_row as number | null) ?? null,
     });
   }
@@ -500,24 +557,74 @@ animalsRouter.get('/:id', (req, res) => {
       title: `Лечение: ${String(vt.diagnosis_raw ?? 'Диагноз не указан')}`,
       details: `${String(vt.drug ?? '—')} (${String(vt.dose ?? '—')}, ${String(vt.route ?? '—')}, курс ${String(vt.course_days ?? '—')} дн.)${waitDays > 0 ? `. Ожидание по молоку: ${waitDays} дн. (до ${String(vt.milk_withdrawal_until ?? '—')})` : ''}`,
       sourceSheet: vt.match_status === 'manual' ? 'Ручной ввод (Ветжурнал)' : 'Ветжурнал',
-      sourceAuthor: vt.vet_name ? `Ветврач: ${String(vt.vet_name)}` : 'Ветеринарный врач',
+      sourceAuthor:
+        vt.match_status === 'manual'
+          ? resolveManualAuthor('vet_treatment', vt.id, vt.vet_name)
+          : vt.vet_name
+            ? `Ветврач: ${String(vt.vet_name)}`
+            : 'Ветеринарный врач',
       sourceRow: (vt.source_row as number | null) ?? null,
     });
   }
 
+  const isVaccinationRow = (ve: Record<string, unknown>): boolean =>
+    ve.event_kind === 'vaccination' || /вакцин/i.test(String(ve.event_name ?? ''));
+
+  const vaccinations = vetEvents.filter(isVaccinationRow);
+  const diagnosticVetEvents = vetEvents.filter((ve) => !isVaccinationRow(ve));
+
   for (const ve of vetEvents) {
-    timeline.push({
-      id: `ve-${String(ve.id)}`,
-      date: (ve.event_date as string | null) ?? null,
-      dateRaw: (ve.event_date_raw as string | null) ?? null,
-      category: 'vet_event',
-      categoryLabel: 'Ветмероприятие',
-      title: String(ve.event_name ?? 'Ветмероприятие'),
-      details: `${String(ve.method_or_drug ?? '—')}${ve.batch_series ? `, серия ${String(ve.batch_series)}` : ''}${ve.result_raw ? `, результат: ${String(ve.result_raw)}` : ''}`,
-      sourceSheet: ve.match_status === 'manual' ? 'Ручной ввод (Ветмероприятия)' : 'Ветмероприятия',
-      sourceAuthor: 'Ветеринарная служба (по актам)',
-      sourceRow: (ve.source_row as number | null) ?? null,
-    });
+    if (isVaccinationRow(ve)) {
+      const detailParts: string[] = [
+        `Вакцина: ${String(ve.method_or_drug ?? 'не указана')}`,
+      ];
+      if (ve.batch_series) detailParts.push(`серия ${String(ve.batch_series)}`);
+      if (ve.next_vaccination_date) {
+        detailParts.push(`след. вакцинация (указана ветеринаром): ${String(ve.next_vaccination_date)}`);
+      }
+      if (ve.notes) detailParts.push(`заметки: ${String(ve.notes)}`);
+      if (ve.reaction_observation) {
+        detailParts.push(
+          `наблюдение от ${String(ve.reaction_observed_date ?? '—')} (для оценки ветеринаром): ${String(ve.reaction_observation)}`
+        );
+      }
+
+      timeline.push({
+        id: `ve-${String(ve.id)}`,
+        date: (ve.event_date as string | null) ?? null,
+        dateRaw: (ve.event_date_raw as string | null) ?? null,
+        category: 'vaccination',
+        categoryLabel: 'Вакцинация',
+        title: String(ve.event_name ?? 'Вакцинация'),
+        details: detailParts.join(' • '),
+        sourceSheet: ve.match_status === 'manual' ? 'Ручной ввод (Вакцинации)' : 'Ветмероприятия',
+        sourceAuthor:
+          ve.match_status === 'manual'
+            ? manualAuthorMap.has(`vaccination:${String(ve.id)}`)
+              ? resolveManualAuthor('vaccination', ve.id, ve.performed_by)
+              : resolveManualAuthor('vet_event', ve.id, ve.performed_by)
+            : ve.performed_by
+              ? String(ve.performed_by)
+              : 'Ветеринарная служба (по актам)',
+        sourceRow: (ve.source_row as number | null) ?? null,
+      });
+    } else {
+      timeline.push({
+        id: `ve-${String(ve.id)}`,
+        date: (ve.event_date as string | null) ?? null,
+        dateRaw: (ve.event_date_raw as string | null) ?? null,
+        category: 'vet_event',
+        categoryLabel: 'Ветмероприятие',
+        title: String(ve.event_name ?? 'Ветмероприятие'),
+        details: `${String(ve.method_or_drug ?? '—')}${ve.batch_series ? `, серия ${String(ve.batch_series)}` : ''}${ve.result_raw ? `, результат: ${String(ve.result_raw)}` : ''}`,
+        sourceSheet: ve.match_status === 'manual' ? 'Ручной ввод (Ветмероприятия)' : 'Ветмероприятия',
+        sourceAuthor:
+          ve.match_status === 'manual'
+            ? resolveManualAuthor('vet_event', ve.id, ve.performed_by)
+            : 'Ветеринарная служба (по актам)',
+        sourceRow: (ve.source_row as number | null) ?? null,
+      });
+    }
   }
 
   for (const mv of movements) {
@@ -530,7 +637,10 @@ animalsRouter.get('/:id', (req, res) => {
       title: `Перемещение: ${String(mv.from_group_raw ?? '—')} → ${String(mv.to_group_raw ?? '(не указано)')}`,
       details: mv.reason ? `Основание: ${String(mv.reason)}` : 'Основание не указано',
       sourceSheet: mv.match_status === 'manual' ? 'Ручной ввод (Перемещения)' : 'Перемещения',
-      sourceAuthor: 'Бригадир',
+      sourceAuthor:
+        mv.match_status === 'manual'
+          ? resolveManualAuthor('movement', mv.id)
+          : 'Бригадир',
       sourceRow: (mv.source_row as number | null) ?? null,
     });
   }
@@ -556,15 +666,6 @@ animalsRouter.get('/:id', (req, res) => {
     if (da !== dbDate) return dbDate.localeCompare(da);
     return a.id.localeCompare(b.id);
   });
-
-  const auditLogs = db
-    .prepare(
-      `SELECT id, created_at, user_name, user_role, action, entity_type, summary, payload_json
-       FROM audit_logs
-       WHERE animal_id = ?
-       ORDER BY id DESC`
-    )
-    .all(id);
 
   res.json({
     ok: true,
@@ -607,6 +708,8 @@ animalsRouter.get('/:id', (req, res) => {
     lactationSummary,
     vetTreatments,
     vetEvents,
+    vaccinations,
+    diagnosticVetEvents,
     movements,
     disposals,
     timeline,

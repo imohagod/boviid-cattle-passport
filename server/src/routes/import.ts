@@ -4,7 +4,8 @@ import { Router } from 'express';
 import multer from 'multer';
 import { REFERENCE_DIR } from '../config.js';
 import { getDb } from '../db/connection.js';
-import { runExcelImport, type ImportSummary } from '../import/excelImporter.js';
+import { ISSUE_LABELS, runExcelImport, type ImportSummary } from '../import/excelImporter.js';
+import { requireRole } from '../middleware/demoRole.js';
 
 export const importRouter = Router();
 
@@ -19,67 +20,78 @@ function parseReplaceFlag(value: unknown): boolean {
   return value === 'true' || value === '1';
 }
 
-importRouter.post('/reference', (req, res, next) => {
-  try {
-    const filePath = path.join(REFERENCE_DIR, REFERENCE_EXCEL_NAME);
-    if (!fs.existsSync(filePath)) {
-      res.status(404).json({
-        ok: false,
-        error: `Исходный файл не найден по пути: reference/${REFERENCE_EXCEL_NAME}`,
+importRouter.post(
+  '/reference',
+  requireRole(['zootechnician'], 'Импорт исходной книги Excel'),
+  (req, res, next) => {
+    try {
+      const filePath = path.join(REFERENCE_DIR, REFERENCE_EXCEL_NAME);
+      if (!fs.existsSync(filePath)) {
+        res.status(404).json({
+          ok: false,
+          error: `Исходный файл не найден по пути: reference/${REFERENCE_EXCEL_NAME}`,
+        });
+        return;
+      }
+
+      const buffer = fs.readFileSync(filePath);
+      const result = runExcelImport(getDb(), buffer, {
+        filename: REFERENCE_EXCEL_NAME,
+        sourceType: 'reference',
+        replace: parseReplaceFlag(req.query.replace),
+        actor: req.demoActor,
       });
-      return;
+
+      res.json({ ok: true, ...result });
+    } catch (err) {
+      next(err);
     }
-
-    const buffer = fs.readFileSync(filePath);
-    const result = runExcelImport(getDb(), buffer, {
-      filename: REFERENCE_EXCEL_NAME,
-      sourceType: 'reference',
-      replace: parseReplaceFlag(req.query.replace),
-    });
-
-    res.json({ ok: true, ...result });
-  } catch (err) {
-    next(err);
   }
-});
+);
 
-importRouter.post('/upload', upload.single('file'), (req, res, next) => {
-  try {
-    if (!req.file) {
-      res.status(400).json({ ok: false, error: 'Файл не передан. Выберите файл .xlsx.' });
-      return;
-    }
+importRouter.post(
+  '/upload',
+  requireRole(['zootechnician'], 'Загрузка и импорт книги Excel'),
+  upload.single('file'),
+  (req, res, next) => {
+    try {
+      if (!req.file) {
+        res.status(400).json({ ok: false, error: 'Файл не передан. Выберите файл .xlsx.' });
+        return;
+      }
 
-    const originalName = Buffer.from(req.file.originalname, 'latin1').toString('utf8');
-    const safeName = originalName.includes('\uFFFD') ? req.file.originalname : originalName;
+      const originalName = Buffer.from(req.file.originalname, 'latin1').toString('utf8');
+      const safeName = originalName.includes('\uFFFD') ? req.file.originalname : originalName;
 
-    if (!safeName.toLowerCase().endsWith('.xlsx')) {
-      res.status(400).json({
-        ok: false,
-        error: 'Поддерживаются только файлы Excel в формате .xlsx.',
+      if (!safeName.toLowerCase().endsWith('.xlsx')) {
+        res.status(400).json({
+          ok: false,
+          error: 'Поддерживаются только файлы Excel в формате .xlsx.',
+        });
+        return;
+      }
+
+      const result = runExcelImport(getDb(), req.file.buffer, {
+        filename: safeName,
+        sourceType: 'upload',
+        replace: parseReplaceFlag(req.query.replace),
+        actor: req.demoActor,
       });
-      return;
-    }
 
-    const result = runExcelImport(getDb(), req.file.buffer, {
-      filename: safeName,
-      sourceType: 'upload',
-      replace: parseReplaceFlag(req.query.replace),
-    });
-
-    res.json({ ok: true, ...result });
-  } catch (err) {
-    if (err instanceof Error && err.message.startsWith('В файле отсутствуют')) {
-      res.status(400).json({ ok: false, error: err.message });
-      return;
+      res.json({ ok: true, ...result });
+    } catch (err) {
+      if (err instanceof Error && err.message.startsWith('В файле отсутствуют')) {
+        res.status(400).json({ ok: false, error: err.message });
+        return;
+      }
+      if (err instanceof Error && err.message.startsWith('Не удалось прочитать Excel')) {
+        res.status(400).json({ ok: false, error: err.message });
+        return;
+      }
+      next(err);
     }
-    if (err instanceof Error && err.message.startsWith('Не удалось прочитать Excel')) {
-      res.status(400).json({ ok: false, error: err.message });
-      return;
-    }
-    next(err);
   }
-});
+);
 
 importRouter.get('/latest', (_req, res) => {
   const db = getDb();
@@ -203,7 +215,7 @@ importRouter.get('/runs/:id/issues', (req, res) => {
     raw_row_json: string | null;
   }>;
 
-  const issueTypes = db
+  const issueTypesRaw = db
     .prepare(
       `SELECT issue_type, MIN(severity) as severity, COUNT(*) as count
        FROM import_issues
@@ -212,7 +224,16 @@ importRouter.get('/runs/:id/issues', (req, res) => {
        GROUP BY issue_type
        ORDER BY count DESC`
     )
-    .all(...(sheet && sheet !== 'all' ? [runId, sheet] : [runId]));
+    .all(...(sheet && sheet !== 'all' ? [runId, sheet] : [runId])) as Array<{
+    issue_type: string;
+    severity: string;
+    count: number;
+  }>;
+
+  const issueTypes = issueTypesRaw.map((row) => ({
+    ...row,
+    label: ISSUE_LABELS[row.issue_type] ?? row.issue_type,
+  }));
 
   res.json({
     ok: true,

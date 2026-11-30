@@ -105,104 +105,106 @@ export function AnimalsPage({
           </button>
         </div>
 
-        <div className="toolbar" style={{ marginBottom: 14 }}>
-          <div style={{ position: 'relative', flex: 1, minWidth: 230 }}>
-            <Search
-              size={16}
-              color="#64748b"
-              style={{ position: 'absolute', left: 11, top: '50%', transform: 'translateY(-50%)' }}
-            />
-            <input
-              type="search"
-              className="input"
-              style={{ width: '100%', paddingLeft: 34 }}
-              placeholder="Поиск по ИНЖ, инв. номеру или кличке..."
-              value={searchInput}
-              onChange={(e) => setSearchInput(e.target.value)}
-            />
+        <div className="filter-panel" style={{ marginBottom: 14 }}>
+          <div className="toolbar">
+            <div style={{ position: 'relative', flex: 1, minWidth: 230 }}>
+              <Search
+                size={16}
+                color="var(--text-muted)"
+                style={{ position: 'absolute', left: 11, top: '50%', transform: 'translateY(-50%)' }}
+              />
+              <input
+                type="search"
+                className="input"
+                style={{ width: '100%', paddingLeft: 34 }}
+                placeholder="Поиск по ИНЖ, инв. номеру или кличке..."
+                value={searchInput}
+                onChange={(e) => setSearchInput(e.target.value)}
+              />
+            </div>
+
+            <select
+              className="select"
+              value={filters.status ?? 'all'}
+              onChange={(e) =>
+                onChangeFilters({
+                  ...filters,
+                  status: e.target.value === 'all' ? undefined : e.target.value,
+                  page: 1,
+                })
+              }
+              aria-label="Фильтр по статусу"
+            >
+              <option value="all">Все статусы</option>
+              {data?.facets.statuses.map((st) => (
+                <option key={st} value={st}>
+                  {st}
+                </option>
+              ))}
+            </select>
+
+            <select
+              className="select"
+              value={filters.group ?? 'all'}
+              onChange={(e) =>
+                onChangeFilters({
+                  ...filters,
+                  group: e.target.value === 'all' ? undefined : e.target.value,
+                  page: 1,
+                })
+              }
+              aria-label="Фильтр по группе"
+            >
+              <option value="all">Все группы</option>
+              {data?.facets.groups.map((grp) => (
+                <option key={grp} value={grp}>
+                  {grp}
+                </option>
+              ))}
+              <option value="__none__">Без группы (выбывшие)</option>
+            </select>
+
+            <select
+              className="select"
+              value={filters.sex ?? 'all'}
+              onChange={(e) =>
+                onChangeFilters({
+                  ...filters,
+                  sex: e.target.value === 'all' ? undefined : e.target.value,
+                  page: 1,
+                })
+              }
+              aria-label="Фильтр по полу"
+            >
+              <option value="all">Любой пол</option>
+              {data?.facets.sexes.map((sx) => (
+                <option key={sx} value={sx}>
+                  {sx}
+                </option>
+              ))}
+            </select>
+
+            <select
+              className="select"
+              value={filters.issue ?? 'all'}
+              onChange={(e) =>
+                onChangeFilters({
+                  ...filters,
+                  issue: e.target.value === 'all' ? undefined : e.target.value,
+                  page: 1,
+                })
+              }
+              aria-label="Фильтр по полноте истории"
+            >
+              <option value="all">Любая полнота</option>
+              <option value="any_incomplete">Только с неполной историей</option>
+              {data?.facets.issues.map((iss) => (
+                <option key={iss.code} value={iss.code}>
+                  {iss.label}
+                </option>
+              ))}
+            </select>
           </div>
-
-          <select
-            className="select"
-            value={filters.status ?? 'all'}
-            onChange={(e) =>
-              onChangeFilters({
-                ...filters,
-                status: e.target.value === 'all' ? undefined : e.target.value,
-                page: 1,
-              })
-            }
-            aria-label="Фильтр по статусу"
-          >
-            <option value="all">Все статусы</option>
-            {data?.facets.statuses.map((st) => (
-              <option key={st} value={st}>
-                {st}
-              </option>
-            ))}
-          </select>
-
-          <select
-            className="select"
-            value={filters.group ?? 'all'}
-            onChange={(e) =>
-              onChangeFilters({
-                ...filters,
-                group: e.target.value === 'all' ? undefined : e.target.value,
-                page: 1,
-              })
-            }
-            aria-label="Фильтр по группе"
-          >
-            <option value="all">Все группы</option>
-            {data?.facets.groups.map((grp) => (
-              <option key={grp} value={grp}>
-                {grp}
-              </option>
-            ))}
-            <option value="__none__">Без группы (выбывшие)</option>
-          </select>
-
-          <select
-            className="select"
-            value={filters.sex ?? 'all'}
-            onChange={(e) =>
-              onChangeFilters({
-                ...filters,
-                sex: e.target.value === 'all' ? undefined : e.target.value,
-                page: 1,
-              })
-            }
-            aria-label="Фильтр по полу"
-          >
-            <option value="all">Любой пол</option>
-            {data?.facets.sexes.map((sx) => (
-              <option key={sx} value={sx}>
-                {sx}
-              </option>
-            ))}
-          </select>
-
-          <select
-            className="select"
-            value={filters.issue ?? 'all'}
-            onChange={(e) =>
-              onChangeFilters({
-                ...filters,
-                issue: e.target.value === 'all' ? undefined : e.target.value,
-                page: 1,
-              })
-            }
-            aria-label="Фильтр по полноте истории"
-          >
-            <option value="all">Любая полнота</option>
-            <option value="any_incomplete">Только с неполной историей</option>
-            {data?.facets.issues.map((iss) => (
-              <option key={iss.code} value={iss.code}>
-                {iss.label}
-              </option>
-            ))}
-          </select>
         </div>
 
         {data?.disambiguation?.ambiguous && (
@@ -215,7 +217,7 @@ export function AnimalsPage({
         )}
 
         {error && (
-          <div className="info-banner" style={{ marginBottom: 14, background: '#fee2e2', borderColor: '#fecaca', color: '#991b1b' }}>
+          <div className="info-banner banner-error" style={{ marginBottom: 14 }}>
             <AlertCircle size={18} style={{ flexShrink: 0 }} />
             <div>
               <strong>Ошибка:</strong> {error}
@@ -223,7 +225,10 @@ export function AnimalsPage({
           </div>
         )}
 
-        <div className="table-wrap">
+        <div className="mobile-scroll-hint">
+          Нажмите на номер или кличку слева для открытия паспорта; прокрутите вправо для деталей →
+        </div>
+        <div className="table-wrap table-sticky-first">
           <table>
             <thead>
               <tr>
@@ -256,23 +261,48 @@ export function AnimalsPage({
                     onClick={() => onOpenPassport(animal.id)}
                   >
                     <td className="mono">
-                      <strong>{animal.invNumberRaw ?? '—'}</strong>
+                      <button
+                        type="button"
+                        className="link-btn mono"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          onOpenPassport(animal.id);
+                        }}
+                        title="Открыть цифровой паспорт животного"
+                      >
+                        <strong>{animal.invNumberRaw ?? `Карточка #${animal.id}`}</strong>
+                      </button>
                     </td>
                     <td className="mono">
                       {animal.inzhRaw ? (
                         <>
                           <div>{animal.inzhRaw}</div>
                           {animal.inzhNorm && animal.inzhNorm !== animal.inzhRaw && (
-                            <div style={{ fontSize: 11, color: '#64748b' }}>
+                            <div style={{ fontSize: 11, color: 'var(--text-muted)' }}>
                               норм: {animal.inzhNorm}
                             </div>
                           )}
                         </>
                       ) : (
-                        <span style={{ color: '#b45309' }}>нет ИНЖ</span>
+                        <span className="tag amber">нет ИНЖ</span>
                       )}
                     </td>
-                    <td>{animal.nickname ?? <span style={{ color: '#94a3b8' }}>—</span>}</td>
+                    <td>
+                      {animal.nickname ? (
+                        <button
+                          type="button"
+                          className="link-btn"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            onOpenPassport(animal.id);
+                          }}
+                        >
+                          {animal.nickname}
+                        </button>
+                      ) : (
+                        <span style={{ color: '#94a3b8' }}>—</span>
+                      )}
+                    </td>
                     <td>
                       <div>{animal.sex ?? '—'}</div>
                       <div style={{ fontSize: 12, color: '#475569' }}>
@@ -312,8 +342,7 @@ export function AnimalsPage({
                     <td>
                       <button
                         type="button"
-                        className="btn btn-outline"
-                        style={{ padding: '6px 10px', fontSize: 12 }}
+                        className="btn btn-outline btn-sm"
                         onClick={(e) => {
                           e.stopPropagation();
                           onOpenPassport(animal.id);

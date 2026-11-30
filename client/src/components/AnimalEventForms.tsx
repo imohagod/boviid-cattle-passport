@@ -1,11 +1,12 @@
 import { useEffect, useState, type FormEvent } from 'react';
-import { CheckCircle2, Lock, PlusCircle, ShieldAlert } from 'lucide-react';
+import { CheckCircle2, Info, Lock, PlusCircle, ShieldAlert, X } from 'lucide-react';
 import type { AnimalPassportResponse } from '../api/animals.ts';
 import {
   createCalving,
   createInsemination,
   createMilkTest,
   createMovement,
+  createVaccination,
   createVetEvent,
   createVetTreatment,
   fetchEventsMeta,
@@ -24,6 +25,7 @@ type FormKind =
   | 'insemination'
   | 'movement'
   | 'vet_treatment'
+  | 'vaccination'
   | 'vet_event'
   | 'calving'
   | 'milk_test';
@@ -34,12 +36,13 @@ const ACTION_DEFINITIONS: Array<{
   allowedRoles: DemoRole[];
 }> = [
   { kind: 'origin', title: 'Уточнить происхождение', allowedRoles: ['zootechnician'] },
-  { kind: 'insemination', title: '+ Осеменение', allowedRoles: ['zootechnician'] },
-  { kind: 'movement', title: '+ Перемещение', allowedRoles: ['zootechnician'] },
-  { kind: 'vet_treatment', title: '+ Лечение / диагноз', allowedRoles: ['veterinarian'] },
-  { kind: 'vet_event', title: '+ Вакцинация / анализ', allowedRoles: ['veterinarian'] },
-  { kind: 'calving', title: '+ Отёл', allowedRoles: ['operator'] },
-  { kind: 'milk_test', title: '+ Контрольная дойка', allowedRoles: ['operator'] },
+  { kind: 'insemination', title: 'Осеменение', allowedRoles: ['zootechnician'] },
+  { kind: 'movement', title: 'Перемещение', allowedRoles: ['zootechnician'] },
+  { kind: 'vet_treatment', title: 'Лечение / диагноз', allowedRoles: ['veterinarian'] },
+  { kind: 'vaccination', title: 'Вакцинация', allowedRoles: ['veterinarian'] },
+  { kind: 'vet_event', title: 'Анализ / исследование', allowedRoles: ['veterinarian'] },
+  { kind: 'calving', title: 'Отёл', allowedRoles: ['operator'] },
+  { kind: 'milk_test', title: 'Контрольная дойка', allowedRoles: ['operator'] },
 ];
 
 function roleNames(roles: DemoRole[]): string {
@@ -98,12 +101,24 @@ export function AnimalEventForms({ passport, onSaved }: AnimalEventFormsProps) {
   const [withdrawalDays, setWithdrawalDays] = useState('0');
   const [vetName, setVetName] = useState(userName);
 
-  // Vet event state
+  // Vet event (analysis/inspection) state
   const [veDate, setVeDate] = useState(today);
   const [eventName, setEventName] = useState('');
   const [methodOrDrug, setMethodOrDrug] = useState('');
   const [batchSeries, setBatchSeries] = useState('');
   const [veResult, setVeResult] = useState('');
+
+  // Vaccination state
+  const [vaccDate, setVaccDate] = useState(today);
+  const [vaccineName, setVaccineName] = useState('');
+  const [vaccPurpose, setVaccPurpose] = useState('');
+  const [vaccPerformedBy, setVaccPerformedBy] = useState(userName);
+  const [vaccBatchSeries, setVaccBatchSeries] = useState('');
+  const [nextVaccDate, setNextVaccDate] = useState('');
+  const [vaccNotes, setVaccNotes] = useState('');
+  const [reactionObs, setReactionObs] = useState('');
+  const [reactionObsDate, setReactionObsDate] = useState('');
+  const [pendingVaccConfirm, setPendingVaccConfirm] = useState(false);
 
   // Calving state
   const [calvDate, setCalvDate] = useState(today);
@@ -133,7 +148,38 @@ export function AnimalEventForms({ passport, onSaved }: AnimalEventFormsProps) {
   useEffect(() => {
     setTechnician(userName);
     setVetName(userName);
+    setVaccPerformedBy(userName);
   }, [userName]);
+
+  // Reset form visibility and errors when switching to another animal
+  useEffect(() => {
+    setActiveForm(null);
+    setFormError(null);
+    setSuccessMsg(null);
+    setChangeReason('');
+    setPendingVaccConfirm(false);
+  }, [passport.animal.id]);
+
+  // Keep origin and current group fields synchronized with the active animal passport
+  useEffect(() => {
+    setOriginText(passport.animal.origin ?? '');
+    setOriginCountryNumber(passport.animal.originCountryNumber ?? '');
+    setArrivalDate(passport.animal.arrivalDate ?? '');
+    setMotherRaw(passport.animal.motherRaw ?? '');
+    setFatherBullId(passport.originLinks.father ? String(passport.originLinks.father.id) : '');
+    setNote(passport.animal.note ?? '');
+    setFromGroup(passport.animal.groupCanonical ?? passport.animal.groupRaw ?? '');
+  }, [
+    passport.animal.id,
+    passport.animal.origin,
+    passport.animal.originCountryNumber,
+    passport.animal.arrivalDate,
+    passport.animal.motherRaw,
+    passport.originLinks.father,
+    passport.animal.note,
+    passport.animal.groupCanonical,
+    passport.animal.groupRaw,
+  ]);
 
   // Close form if role changes to one that cannot perform this action
   useEffect(() => {
@@ -142,15 +188,85 @@ export function AnimalEventForms({ passport, onSaved }: AnimalEventFormsProps) {
     if (def && !def.allowedRoles.includes(role)) {
       setActiveForm(null);
       setFormError(null);
+      setPendingVaccConfirm(false);
     }
   }, [role, activeForm]);
+
+  const validateVaccinationForm = (): string | null => {
+    if (!vaccDate.trim()) return 'Укажите дату проведения вакцинации.';
+    if (!vaccineName.trim()) return 'Поле «Название вакцины» обязательно.';
+    if (!vaccPerformedBy.trim()) return 'Поле «Кто провёл» обязательно.';
+    if (nextVaccDate && nextVaccDate < vaccDate) {
+      return 'Дата следующей вакцинации не может быть раньше даты проведения вакцинации.';
+    }
+    if (reactionObs.trim() && !reactionObsDate) {
+      return 'Если указано наблюдение о состоянии после вакцинации, укажите дату наблюдения.';
+    }
+    if (reactionObsDate && !reactionObs.trim()) {
+      return 'Укажите описание наблюдаемого состояния животного или очистите дату наблюдения.';
+    }
+    if (reactionObsDate && reactionObsDate < vaccDate) {
+      return 'Дата наблюдения не может быть раньше даты вакцинации.';
+    }
+    return null;
+  };
+
+  const confirmAndSaveVaccination = async () => {
+    setSubmitting(true);
+    setFormError(null);
+    setSuccessMsg(null);
+    try {
+      await createVaccination(
+        passport.animal.id,
+        {
+          eventDate: vaccDate,
+          vaccineName: vaccineName.trim(),
+          eventName: vaccPurpose.trim(),
+          performedBy: vaccPerformedBy.trim(),
+          batchSeries: vaccBatchSeries.trim(),
+          nextVaccinationDate: nextVaccDate || null,
+          notes: vaccNotes.trim(),
+          reactionObservation: reactionObs.trim(),
+          reactionObservedDate: reactionObsDate || null,
+        },
+        getHeaders()
+      );
+      setPendingVaccConfirm(false);
+      setActiveForm(null);
+      setVaccineName('');
+      setVaccPurpose('');
+      setVaccBatchSeries('');
+      setNextVaccDate('');
+      setVaccNotes('');
+      setReactionObs('');
+      setReactionObsDate('');
+      setSuccessMsg('Запись о вакцинации сохранена в ветеринарную историю и журнал изменений.');
+      onSaved();
+    } catch (err) {
+      setPendingVaccConfirm(false);
+      setFormError(err instanceof Error ? err.message : 'Ошибка при сохранении вакцинации');
+    } finally {
+      setSubmitting(false);
+    }
+  };
 
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
     if (!activeForm) return;
-    setSubmitting(true);
     setFormError(null);
     setSuccessMsg(null);
+
+    if (activeForm === 'vaccination') {
+      const validationError = validateVaccinationForm();
+      if (validationError) {
+        setFormError(validationError);
+        return;
+      }
+      setPendingVaccConfirm(true);
+      return;
+    }
+
+    setSubmitting(true);
 
     try {
       const headers = getHeaders();
@@ -278,7 +394,7 @@ export function AnimalEventForms({ passport, onSaved }: AnimalEventFormsProps) {
         <div>
           <h3 className="card-title">Внесение событий и уточнений (демо-роль: {roleMeta.label})</h3>
           <p className="card-desc">
-            Сотрудник: <strong>{userName}</strong>. Ограничения проверяются на сервере; исходные
+            Сотрудник: <strong>{userName}</strong> — ограничения проверяются на сервере; исходные
             импортированные строки не удаляются.
           </p>
         </div>
@@ -311,7 +427,7 @@ export function AnimalEventForms({ passport, onSaved }: AnimalEventFormsProps) {
             <button
               key={action.kind}
               type="button"
-              className="btn btn-outline"
+              className="btn btn-outline btn-locked"
               disabled
               title={`Недоступно для роли «${roleMeta.label}». Требуется роль: ${roleNames(action.allowedRoles)}`}
             >
@@ -335,20 +451,14 @@ export function AnimalEventForms({ passport, onSaved }: AnimalEventFormsProps) {
       )}
 
       {successMsg && (
-        <div
-          className="info-banner"
-          style={{ marginTop: 12, background: '#ecfdf5', borderColor: '#a7f3d0', color: '#065f46' }}
-        >
+        <div className="info-banner banner-success" style={{ marginTop: 12 }}>
           <CheckCircle2 size={18} style={{ flexShrink: 0 }} />
           <div>{successMsg}</div>
         </div>
       )}
 
       {formError && (
-        <div
-          className="info-banner"
-          style={{ marginTop: 12, background: '#fee2e2', borderColor: '#fecaca', color: '#991b1b' }}
-        >
+        <div className="info-banner banner-error" style={{ marginTop: 12 }}>
           <ShieldAlert size={18} style={{ flexShrink: 0 }} />
           <div>
             <strong>Не удалось сохранить:</strong> {formError}
@@ -641,10 +751,111 @@ export function AnimalEventForms({ passport, onSaved }: AnimalEventFormsProps) {
             </div>
           )}
 
+          {activeForm === 'vaccination' && (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+              <div className="info-banner">
+                <Info size={18} style={{ flexShrink: 0, marginTop: 2 }} />
+                <div>
+                  Дата следующей вакцинации указывается только по решению ветеринара — система не
+                  рассчитывает сроки и не выдаёт медицинских рекомендаций. Описание реакции
+                  сохраняется как наблюдение после вакцинации для оценки ветеринаром и не означает,
+                  что причиной явилась вакцина.
+                </div>
+              </div>
+
+              <div className="form-grid">
+                <label className="form-field">
+                  <span>Дата вакцинации *</span>
+                  <input
+                    type="date"
+                    className="input"
+                    required
+                    value={vaccDate}
+                    onChange={(e) => setVaccDate(e.target.value)}
+                  />
+                </label>
+                <label className="form-field">
+                  <span>Название вакцины *</span>
+                  <input
+                    className="input"
+                    required
+                    value={vaccineName}
+                    onChange={(e) => setVaccineName(e.target.value)}
+                    placeholder="Например: Противоящурная вакцина / Бови-Шилд"
+                  />
+                </label>
+                <label className="form-field">
+                  <span>Кто провёл *</span>
+                  <input
+                    className="input"
+                    required
+                    value={vaccPerformedBy}
+                    onChange={(e) => setVaccPerformedBy(e.target.value)}
+                    placeholder="ФИО ветврача или специалиста"
+                  />
+                </label>
+                <label className="form-field">
+                  <span>Мероприятие / назначение (необязательно)</span>
+                  <input
+                    className="input"
+                    value={vaccPurpose}
+                    onChange={(e) => setVaccPurpose(e.target.value)}
+                    placeholder="Например: Вакцинация против ящура"
+                  />
+                </label>
+                <label className="form-field">
+                  <span>Серия / партия</span>
+                  <input
+                    className="input"
+                    value={vaccBatchSeries}
+                    onChange={(e) => setVaccBatchSeries(e.target.value)}
+                    placeholder="Номер серии (если указан на флаконе)"
+                  />
+                </label>
+                <label className="form-field">
+                  <span>Дата следующей вакцинации (только если указал ветеринар)</span>
+                  <input
+                    type="date"
+                    className="input"
+                    value={nextVaccDate}
+                    onChange={(e) => setNextVaccDate(e.target.value)}
+                  />
+                </label>
+                <label className="form-field" style={{ gridColumn: '1 / -1' }}>
+                  <span>Заметки</span>
+                  <input
+                    className="input"
+                    value={vaccNotes}
+                    onChange={(e) => setVaccNotes(e.target.value)}
+                    placeholder="Доза, способ введения или организационные пометки"
+                  />
+                </label>
+                <label className="form-field">
+                  <span>Дата наблюдения реакции (если наблюдалась)</span>
+                  <input
+                    type="date"
+                    className="input"
+                    value={reactionObsDate}
+                    onChange={(e) => setReactionObsDate(e.target.value)}
+                  />
+                </label>
+                <label className="form-field">
+                  <span>Наблюдаемое состояние после вакцинации (для оценки ветеринаром)</span>
+                  <input
+                    className="input"
+                    value={reactionObs}
+                    onChange={(e) => setReactionObs(e.target.value)}
+                    placeholder="Например: небольшая припухлость в месте инъекции, температура 39.2"
+                  />
+                </label>
+              </div>
+            </div>
+          )}
+
           {activeForm === 'vet_event' && (
             <div className="form-grid">
               <label className="form-field">
-                <span>Дата мероприятия *</span>
+                <span>Дата исследования *</span>
                 <input
                   type="date"
                   className="input"
@@ -654,23 +865,23 @@ export function AnimalEventForms({ passport, onSaved }: AnimalEventFormsProps) {
                 />
               </label>
               <label className="form-field">
-                <span>Мероприятие *</span>
+                <span>Исследование / мероприятие *</span>
                 <input
                   className="input"
                   required
                   value={eventName}
                   onChange={(e) => setEventName(e.target.value)}
-                  placeholder="Вакцинация против ящура / Исследование на бруцеллёз"
+                  placeholder="Исследование на бруцеллёз / Туберкулинизация"
                 />
               </label>
               <label className="form-field">
-                <span>Препарат / метод *</span>
+                <span>Метод / препарат *</span>
                 <input
                   className="input"
                   required
                   value={methodOrDrug}
                   onChange={(e) => setMethodOrDrug(e.target.value)}
-                  placeholder="Вакцина / ППД-туберкулин / РБП..."
+                  placeholder="ППД-туберкулин / РБП, РА..."
                 />
               </label>
               <label className="form-field">
@@ -682,7 +893,7 @@ export function AnimalEventForms({ passport, onSaved }: AnimalEventFormsProps) {
                 />
               </label>
               <label className="form-field">
-                <span>Результат (для исследований)</span>
+                <span>Результат</span>
                 <select
                   className="select"
                   value={veResult}
@@ -825,7 +1036,7 @@ export function AnimalEventForms({ passport, onSaved }: AnimalEventFormsProps) {
                 />
               </label>
               <label className="form-field">
-                <span>SCC (тыс./мл)</span>
+                <span>SCC (сомат. клетки, тыс./мл)</span>
                 <input
                   type="number"
                   min={0}
@@ -836,7 +1047,7 @@ export function AnimalEventForms({ passport, onSaved }: AnimalEventFormsProps) {
                 />
               </label>
               <label className="form-field">
-                <span>DIM (дней доения)</span>
+                <span>DIM (дней доения после отёла)</span>
                 <input
                   type="number"
                   min={0}
@@ -851,7 +1062,11 @@ export function AnimalEventForms({ passport, onSaved }: AnimalEventFormsProps) {
 
           <div className="toolbar" style={{ marginTop: 14 }}>
             <button type="submit" className="btn" disabled={submitting}>
-              {submitting ? 'Сохранение...' : 'Сохранить запись'}
+              {activeForm === 'vaccination'
+                ? 'Проверить и подтвердить'
+                : submitting
+                  ? 'Сохранение...'
+                  : 'Сохранить запись'}
             </button>
             <button
               type="button"
@@ -860,12 +1075,107 @@ export function AnimalEventForms({ passport, onSaved }: AnimalEventFormsProps) {
               onClick={() => {
                 setActiveForm(null);
                 setFormError(null);
+                setPendingVaccConfirm(false);
               }}
             >
               Отмена
             </button>
           </div>
         </form>
+      )}
+
+      {pendingVaccConfirm && (
+        <div
+          className="modal-backdrop"
+          role="dialog"
+          aria-modal="true"
+          onClick={() => !submitting && setPendingVaccConfirm(false)}
+        >
+          <div className="modal-card" onClick={(e) => e.stopPropagation()}>
+            <div className="card-header">
+              <div>
+                <h3 className="card-title">Подтверждение записи о вакцинации</h3>
+                <p className="card-desc">
+                  Проверьте сведения перед сохранением в цифровой паспорт животного Инв. №{' '}
+                  <strong>{passport.animal.invNumberRaw ?? '—'}</strong> (
+                  <span className="mono">{passport.animal.inzhRaw ?? 'без ИНЖ'}</span>).
+                </p>
+              </div>
+              <button
+                type="button"
+                className="btn btn-outline btn-sm"
+                disabled={submitting}
+                onClick={() => setPendingVaccConfirm(false)}
+                aria-label="Закрыть окно подтверждения"
+              >
+                <X size={16} />
+              </button>
+            </div>
+
+            <div className="subcard" style={{ display: 'flex', flexDirection: 'column', gap: 6, marginBottom: 14 }}>
+              <div>
+                <strong>Дата вакцинации:</strong> <span className="mono">{vaccDate}</span>
+              </div>
+              <div>
+                <strong>Название вакцины:</strong> {vaccineName.trim()}
+              </div>
+              {vaccPurpose.trim() && (
+                <div>
+                  <strong>Мероприятие / назначение:</strong> {vaccPurpose.trim()}
+                </div>
+              )}
+              <div>
+                <strong>Кто провёл:</strong> {vaccPerformedBy.trim()}
+              </div>
+              {vaccBatchSeries.trim() && (
+                <div>
+                  <strong>Серия:</strong> <span className="mono">{vaccBatchSeries.trim()}</span>
+                </div>
+              )}
+              <div>
+                <strong>Дата следующей вакцинации (указана ветеринаром):</strong>{' '}
+                {nextVaccDate ? <span className="mono">{nextVaccDate}</span> : 'Не указана'}
+              </div>
+              {vaccNotes.trim() && (
+                <div>
+                  <strong>Заметки:</strong> {vaccNotes.trim()}
+                </div>
+              )}
+              {reactionObs.trim() && (
+                <div className="demo-banner" style={{ marginTop: 4 }}>
+                  <Info size={16} style={{ flexShrink: 0, marginTop: 2 }} />
+                  <div>
+                    <strong>Наблюдение после вакцинации ({reactionObsDate}):</strong>{' '}
+                    {reactionObs.trim()}
+                    <div style={{ fontSize: 12, marginTop: 3 }}>
+                      Фиксируется как наблюдение, которое должен оценить ветеринар; система не
+                      делает вывод, что причиной реакции стала вакцина.
+                    </div>
+                  </div>
+                </div>
+              )}
+            </div>
+
+            <div className="toolbar" style={{ justifyContent: 'flex-end' }}>
+              <button
+                type="button"
+                className="btn btn-outline"
+                disabled={submitting}
+                onClick={() => setPendingVaccConfirm(false)}
+              >
+                Вернуться к редактированию
+              </button>
+              <button
+                type="button"
+                className="btn"
+                disabled={submitting}
+                onClick={() => void confirmAndSaveVaccination()}
+              >
+                {submitting ? 'Сохранение...' : 'Подтвердить и сохранить'}
+              </button>
+            </div>
+          </div>
+        </div>
       )}
     </section>
   );

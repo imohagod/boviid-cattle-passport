@@ -7,6 +7,7 @@ export interface HealthResponse {
   counts: Record<string, number>;
   referenceExcelExists?: boolean;
   isDemoSeed?: boolean;
+  authRequired?: boolean;
   implementedStage: number;
   features: {
     sqlite: boolean;
@@ -20,7 +21,7 @@ export interface HealthResponse {
 }
 
 export async function fetchHealth(): Promise<HealthResponse> {
-  const response = await fetch('/api/health');
+  const response = await fetch('/api/health', { credentials: 'same-origin' });
   if (!response.ok) {
     throw new Error(`Сервер вернул код ${response.status}`);
   }

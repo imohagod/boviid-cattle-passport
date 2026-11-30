@@ -110,7 +110,7 @@ interface PendingIssue {
   rawRowJson: string;
 }
 
-const ISSUE_LABELS: Record<string, string> = {
+export const ISSUE_LABELS: Record<string, string> = {
   missing_inzh: 'Отсутствует ИНЖ',
   duplicate_inzh: 'Повторяющийся ИНЖ в Реестре (не объединены автоматически)',
   duplicate_inzh_conflict: 'Конфликт с дублирующимся ИНЖ (не привязано автоматически)',
@@ -221,6 +221,10 @@ export function runExcelImport(
     filename: string;
     sourceType: 'reference' | 'upload';
     replace?: boolean;
+    actor?: {
+      userName: string;
+      roleLabel: string;
+    };
   }
 ): ImportResult {
   const startedAtMs = Date.now();
@@ -1470,11 +1474,12 @@ export function runExcelImport(
     ).run(JSON.stringify(summary), runId);
 
     db.prepare(
-      `INSERT INTO audit_logs (user_name, user_role, animal_id, action, entity_type, summary, payload_json)
-       VALUES (?, ?, NULL, ?, ?, ?, ?)`
+      `INSERT INTO audit_logs (created_at, user_name, user_role, animal_id, action, entity_type, summary, payload_json)
+       VALUES (?, ?, ?, NULL, ?, ?, ?, ?)`
     ).run(
-      'Система импорта',
-      'Зоотехник',
+      new Date().toISOString(),
+      options.actor?.userName ?? 'Система импорта',
+      options.actor?.roleLabel ?? 'Зоотехник',
       'excel_import',
       'import_runs',
       `Импортирован файл ${options.filename}: ${summary.totalInserted} строк из 9 листов`,

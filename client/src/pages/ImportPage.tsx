@@ -5,8 +5,10 @@ import {
   Eye,
   FileSpreadsheet,
   Loader2,
+  Lock,
   RefreshCw,
   Search,
+  ShieldAlert,
   Upload,
   X,
 } from 'lucide-react';
@@ -19,6 +21,8 @@ import {
   type ImportIssueItem,
   type ImportSummary,
 } from '../api/import.ts';
+import { useDemoRole } from '../context/RoleContext.tsx';
+import { ISSUE_TYPE_LABELS } from '../utils/formatters.ts';
 
 interface ImportPageProps {
   health: HealthResponse | null;
@@ -44,12 +48,15 @@ const SEVERITY_LABELS: Record<string, { label: string; cls: string }> = {
 };
 
 export function ImportPage({ health, onRefreshHealth }: ImportPageProps) {
+  const { role, roleMeta, getHeaders } = useDemoRole();
+  const canImport = role === 'zootechnician';
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
   const [importing, setImporting] = useState(false);
   const [progressStage, setProgressStage] = useState<string | null>(null);
   const [importError, setImportError] = useState<string | null>(null);
   const [alreadyImportedNotice, setAlreadyImportedNotice] = useState(false);
+  const [confirmReimportOpen, setConfirmReimportOpen] = useState(false);
 
   const [runId, setRunId] = useState<number | null>(null);
   const [summary, setSummary] = useState<ImportSummary | null>(null);
@@ -63,7 +70,7 @@ export function ImportPage({ health, onRefreshHealth }: ImportPageProps) {
   const [issuesTotal, setIssuesTotal] = useState(0);
   const [issues, setIssues] = useState<ImportIssueItem[]>([]);
   const [issueTypes, setIssueTypes] = useState<
-    Array<{ issue_type: string; severity: string; count: number }>
+    Array<{ issue_type: string; label?: string; severity: string; count: number }>
   >([]);
   const [loadingIssues, setLoadingIssues] = useState(false);
   const [inspectedIssue, setInspectedIssue] = useState<ImportIssueItem | null>(null);
@@ -118,7 +125,7 @@ export function ImportPage({ health, onRefreshHealth }: ImportPageProps) {
       'Чтение reference/Кейс 1. Набор данных.xlsx, разбор 9 листов, нормализация дат и ИНЖ, транзакционная запись в SQLite...'
     );
     try {
-      const res = await importReferenceExcel(replace);
+      const res = await importReferenceExcel(replace, getHeaders());
       setRunId(res.runId);
       setSummary(res.summary);
       setAlreadyImportedNotice(Boolean(res.alreadyImported));
@@ -141,7 +148,7 @@ export function ImportPage({ health, onRefreshHealth }: ImportPageProps) {
       `Загрузка и разбор файла «${selectedFile.name}» (9 листов, проверка связей и запись в SQLite)...`
     );
     try {
-      const res = await uploadExcelFile(selectedFile, replace);
+      const res = await uploadExcelFile(selectedFile, replace, getHeaders());
       setRunId(res.runId);
       setSummary(res.summary);
       setAlreadyImportedNotice(Boolean(res.alreadyImported));
@@ -168,22 +175,30 @@ export function ImportPage({ health, onRefreshHealth }: ImportPageProps) {
               изменения откатываются, а при повторной загрузке того же файла дубли не создаются.
             </p>
           </div>
-          <span className="tag green">Этап 2: импорт работает</span>
+          <span className="demo-badge">Демо-роль: {roleMeta.label}</span>
         </div>
 
         <div className="toolbar" style={{ marginTop: 8 }}>
           <button
             type="button"
             className="btn"
-            disabled={importing || health?.referenceExcelExists === false}
+            disabled={!canImport || importing || health?.referenceExcelExists === false}
             title={
-              health?.referenceExcelExists === false
-                ? 'Файл reference/Кейс 1. Набор данных.xlsx не найден в папке проекта'
-                : undefined
+              !canImport
+                ? `Недоступно для роли «${roleMeta.label}». Импорт разрешён только роли «Зоотехник».`
+                : health?.referenceExcelExists === false
+                  ? 'Файл reference/Кейс 1. Набор данных.xlsx не найден в папке проекта'
+                  : undefined
             }
             onClick={() => void handleImportReference(false)}
           >
-            {importing ? <Loader2 size={16} className="spin" /> : <FileSpreadsheet size={16} />}
+            {importing ? (
+              <Loader2 size={16} className="spin" />
+            ) : !canImport ? (
+              <Lock size={16} />
+            ) : (
+              <FileSpreadsheet size={16} />
+            )}
             Импортировать reference/Кейс 1. Набор данных.xlsx
           </button>
 
@@ -202,10 +217,11 @@ export function ImportPage({ health, onRefreshHealth }: ImportPageProps) {
           <button
             type="button"
             className="btn btn-outline"
-            disabled={importing}
+            disabled={!canImport || importing}
+            title={!canImport ? 'Импорт разрешён только роли «Зоотехник»' : undefined}
             onClick={() => fileInputRef.current?.click()}
           >
-            <Upload size={16} />
+            {!canImport ? <Lock size={16} /> : <Upload size={16} />}
             {selectedFile ? `Выбран: ${selectedFile.name}` : 'Выбрать другой .xlsx файл'}
           </button>
 
@@ -213,7 +229,7 @@ export function ImportPage({ health, onRefreshHealth }: ImportPageProps) {
             <button
               type="button"
               className="btn"
-              disabled={importing}
+              disabled={!canImport || importing}
               onClick={() => void handleUploadFile(false)}
             >
               Загрузить выбранный файл
@@ -223,16 +239,39 @@ export function ImportPage({ health, onRefreshHealth }: ImportPageProps) {
           {summary && summary.sourceType !== 'demo_seed' && (
             <button
               type="button"
-              className="btn btn-outline"
-              disabled={importing || (summary.sourceType === 'reference' && health?.referenceExcelExists === false)}
-              onClick={() =>
-                selectedFile ? void handleUploadFile(true) : void handleImportReference(true)
+              className="btn btn-warning-outline"
+              disabled={
+                !canImport ||
+                importing ||
+                (summary.sourceType === 'reference' && health?.referenceExcelExists === false)
               }
+              title={!canImport ? 'Переимпорт разрешён только роли «Зоотехник»' : undefined}
+              onClick={() => setConfirmReimportOpen(true)}
             >
-              <RefreshCw size={15} />
+              {!canImport ? <Lock size={15} /> : <RefreshCw size={15} />}
               Переимпортировать заново
             </button>
           )}
+        </div>
+
+        <div className="info-banner" style={{ marginTop: 14 }}>
+          <ShieldAlert size={18} style={{ flexShrink: 0, marginTop: 2 }} />
+          <div>
+            {canImport ? (
+              <>
+                Для текущей роли <strong>«Зоотехник»</strong> импорт разрешён (на сервере
+                проверяется заголовок <span className="mono">X-Demo-Role</span>).
+              </>
+            ) : (
+              <>
+                <strong>Импорт заблокирован для роли «{roleMeta.label}»:</strong> загрузка и
+                обновление книги Excel доступны только роли <strong>«Зоотехник»</strong> (сервер
+                отклонит запрос с кодом 403).
+              </>
+            )}{' '}
+            Демонстрационные заголовки ролей без пароля не являются настоящей защитой и не
+            заменяют вход в систему.
+          </div>
         </div>
 
         {health?.referenceExcelExists === false && (
@@ -271,7 +310,7 @@ export function ImportPage({ health, onRefreshHealth }: ImportPageProps) {
         )}
 
         {alreadyImportedNotice && summary && (
-          <div className="info-banner" style={{ marginTop: 14, background: '#ecfdf5', borderColor: '#a7f3d0', color: '#065f46' }}>
+          <div className="info-banner banner-success" style={{ marginTop: 14 }}>
             <CheckCircle2 size={18} style={{ flexShrink: 0 }} />
             <div>
               <strong>Файл уже был импортирован ранее ({summary.filename}).</strong> Повторные копии
@@ -282,7 +321,7 @@ export function ImportPage({ health, onRefreshHealth }: ImportPageProps) {
         )}
 
         {importError && (
-          <div className="info-banner" style={{ marginTop: 14, background: '#fee2e2', borderColor: '#fecaca', color: '#991b1b' }}>
+          <div className="info-banner banner-error" style={{ marginTop: 14 }}>
             <AlertCircle size={18} style={{ flexShrink: 0 }} />
             <div>
               <strong>Ошибка импорта:</strong> {importError}
@@ -328,7 +367,8 @@ export function ImportPage({ health, onRefreshHealth }: ImportPageProps) {
               </div>
             </div>
 
-            <div className="table-wrap">
+            <div className="mobile-scroll-hint">Листайте таблицу вправо для просмотра всех столбцов →</div>
+            <div className="table-wrap table-sticky-first">
               <table>
                 <thead>
                   <tr>
@@ -346,10 +386,7 @@ export function ImportPage({ health, onRefreshHealth }: ImportPageProps) {
                   {summary.sheets.map((sh) => (
                     <tr
                       key={sh.sheetName}
-                      style={{
-                        cursor: 'pointer',
-                        background: sheetFilter === sh.sheetName ? '#f0f9ff' : undefined,
-                      }}
+                      className={sheetFilter === sh.sheetName ? 'row-clickable row-selected' : 'row-clickable'}
                       onClick={() => {
                         setSheetFilter(sh.sheetName);
                         setIssueTypeFilter('all');
@@ -420,83 +457,86 @@ export function ImportPage({ health, onRefreshHealth }: ImportPageProps) {
               )}
             </div>
 
-            <div className="toolbar" style={{ marginBottom: 14 }}>
-              <select
-                className="select"
-                value={sheetFilter}
-                onChange={(e) => {
-                  setSheetFilter(e.target.value);
-                  setIssueTypeFilter('all');
-                  setPage(1);
-                }}
-                aria-label="Фильтр по листу"
-              >
-                <option value="all">Все листы</option>
-                {summary.sheets.map((s) => (
-                  <option key={s.sheetName} value={s.sheetName}>
-                    {s.sheetName} ({s.issuesCount})
-                  </option>
-                ))}
-              </select>
-
-              <select
-                className="select"
-                value={severityFilter}
-                onChange={(e) => {
-                  setSeverityFilter(e.target.value);
-                  setPage(1);
-                }}
-                aria-label="Фильтр по важности"
-              >
-                <option value="all">Любая важность</option>
-                <option value="error">Ошибки и конфликты</option>
-                <option value="warning">Предупреждения (не связано)</option>
-                <option value="info">Инфо / пропуски полей</option>
-              </select>
-
-              <select
-                className="select"
-                value={issueTypeFilter}
-                onChange={(e) => {
-                  setIssueTypeFilter(e.target.value);
-                  setPage(1);
-                }}
-                aria-label="Фильтр по типу проблемы"
-              >
-                <option value="all">Все типы проблем</option>
-                {issueTypes.map((it) => (
-                  <option key={it.issue_type} value={it.issue_type}>
-                    {it.issue_type} ({it.count})
-                  </option>
-                ))}
-              </select>
-
-              <div style={{ position: 'relative', flex: 1, minWidth: 200 }}>
-                <Search
-                  size={15}
-                  color="#64748b"
-                  style={{
-                    position: 'absolute',
-                    left: 10,
-                    top: '50%',
-                    transform: 'translateY(-50%)',
-                  }}
-                />
-                <input
-                  type="search"
-                  className="input"
-                  style={{ width: '100%', paddingLeft: 32 }}
-                  placeholder="Поиск по ИНЖ, инв. №, кличке или сообщению..."
-                  value={searchFilter}
+            <div className="filter-panel" style={{ marginBottom: 14 }}>
+              <div className="toolbar">
+                <select
+                  className="select"
+                  value={sheetFilter}
                   onChange={(e) => {
-                    setSearchFilter(e.target.value);
+                    setSheetFilter(e.target.value);
+                    setIssueTypeFilter('all');
                     setPage(1);
                   }}
-                />
+                  aria-label="Фильтр по листу"
+                >
+                  <option value="all">Все листы</option>
+                  {summary.sheets.map((s) => (
+                    <option key={s.sheetName} value={s.sheetName}>
+                      {s.sheetName} ({s.issuesCount})
+                    </option>
+                  ))}
+                </select>
+
+                <select
+                  className="select"
+                  value={severityFilter}
+                  onChange={(e) => {
+                    setSeverityFilter(e.target.value);
+                    setPage(1);
+                  }}
+                  aria-label="Фильтр по важности"
+                >
+                  <option value="all">Любая важность</option>
+                  <option value="error">Ошибки и конфликты</option>
+                  <option value="warning">Предупреждения (не связано)</option>
+                  <option value="info">Инфо / пропуски полей</option>
+                </select>
+
+                <select
+                  className="select"
+                  value={issueTypeFilter}
+                  onChange={(e) => {
+                    setIssueTypeFilter(e.target.value);
+                    setPage(1);
+                  }}
+                  aria-label="Фильтр по типу проблемы"
+                >
+                  <option value="all">Все типы проблем</option>
+                  {issueTypes.map((it) => (
+                    <option key={it.issue_type} value={it.issue_type}>
+                      {it.label ?? ISSUE_TYPE_LABELS[it.issue_type] ?? it.issue_type} ({it.count})
+                    </option>
+                  ))}
+                </select>
+
+                <div style={{ position: 'relative', flex: 1, minWidth: 200 }}>
+                  <Search
+                    size={15}
+                    color="var(--text-muted)"
+                    style={{
+                      position: 'absolute',
+                      left: 10,
+                      top: '50%',
+                      transform: 'translateY(-50%)',
+                    }}
+                  />
+                  <input
+                    type="search"
+                    className="input"
+                    style={{ width: '100%', paddingLeft: 32 }}
+                    placeholder="Поиск по ИНЖ, инв. №, кличке или сообщению..."
+                    value={searchFilter}
+                    onChange={(e) => {
+                      setSearchFilter(e.target.value);
+                      setPage(1);
+                    }}
+                  />
+                </div>
               </div>
             </div>
 
-            <div className="table-wrap">
+            <div className="mobile-scroll-hint">Листайте таблицу вправо для просмотра всех столбцов →</div>
+            <div className="table-wrap table-sticky-first">
               <table>
                 <thead>
                   <tr>
@@ -671,6 +711,84 @@ export function ImportPage({ health, onRefreshHealth }: ImportPageProps) {
                   )}
                 </tbody>
               </table>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {confirmReimportOpen && (
+        <div
+          className="modal-backdrop"
+          role="dialog"
+          aria-modal="true"
+          onClick={() => !importing && setConfirmReimportOpen(false)}
+        >
+          <div className="modal-card" onClick={(e) => e.stopPropagation()}>
+            <div className="card-header">
+              <div>
+                <h3 className="card-title">Подтверждение переимпорта базы данных</h3>
+                <p className="card-desc">
+                  Вы собираетесь выполнить принудительный переимпорт файла{' '}
+                  <strong>
+                    {selectedFile ? selectedFile.name : 'reference/Кейс 1. Набор данных.xlsx'}
+                  </strong>
+                  .
+                </p>
+              </div>
+              <button
+                type="button"
+                className="btn btn-outline"
+                style={{ padding: '6px 10px' }}
+                onClick={() => setConfirmReimportOpen(false)}
+                aria-label="Закрыть окно подтверждения"
+              >
+                <X size={16} />
+              </button>
+            </div>
+
+            <div className="demo-banner" style={{ marginBottom: 14 }}>
+              <ShieldAlert size={18} style={{ flexShrink: 0, marginTop: 2 }} />
+              <div>
+                <strong>Внимание! Будут полностью очищены и заменены данные из Excel:</strong>
+                <ul style={{ margin: '6px 0 6px', paddingLeft: 18 }}>
+                  <li>
+                    Реестр животных и быки-производители (включая ручные уточнения происхождения);
+                  </li>
+                  <li>
+                    Осеменения, отёлы, контрольные дойки, ветжурнал, ветмероприятия, перемещения и
+                    выбытие (включая все события, внесённые вручную через паспорта).
+                  </li>
+                </ul>
+                <div>
+                  Записи в «Журнале изменений» и «Задачи вручную» сохранятся, но потеряют привязку
+                  к карточкам животных. При обычной повторной загрузке без переимпорта база не
+                  перезаписывается и дубли не создаются.
+                </div>
+              </div>
+            </div>
+
+            <div className="toolbar" style={{ justifyContent: 'flex-end' }}>
+              <button
+                type="button"
+                className="btn btn-outline"
+                onClick={() => setConfirmReimportOpen(false)}
+              >
+                Отмена
+              </button>
+              <button
+                type="button"
+                className="btn btn-danger"
+                onClick={() => {
+                  setConfirmReimportOpen(false);
+                  if (selectedFile) {
+                    void handleUploadFile(true);
+                  } else {
+                    void handleImportReference(true);
+                  }
+                }}
+              >
+                Подтвердить переимпорт
+              </button>
             </div>
           </div>
         </div>
